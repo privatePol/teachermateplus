@@ -1,3 +1,7 @@
+## 2026-12-08 - Release Center and section-set regeneration
+- Release Center reuses scoped recipient campus evidence and permission decisions within each request. Exact release confirmation still checks each selected target and revision.
+- Back to Release Center from Answer Key review returns to the selected cycle status and campus without confirming release. Exam Generation Status names paired sets by saved section and version and opens the course's Generation Workspace for regeneration.
+
 ## 2026-11-26 - Saved section A/B pairs
 - New policy revisions select questions once per eligible offering, then save matching Set A and Set B questionnaires and answer keys with different whole-block order. Section allocation/reuse and pairwise overlap count one selection per section; 100% overlap remains allowed. Same-order mode aligns corresponding A versions across sections and corresponding B versions across sections.
 - Choice shuffle remains independent, with fixed-order exceptions and original/displayed answer evidence verified. Saved section names and A/B versions identify Admin/Faculty releases, keys, Checking Masters and prints; questionnaire headers show the saved section name below the course code. Personalized sheets balance only within their offering's saved pair and preserve existing assignments.

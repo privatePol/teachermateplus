@@ -2,6 +2,7 @@ from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from django.apps import apps as django_apps
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -1910,6 +1911,38 @@ class AnswerKeyReleaseTests(AnswerKeyReleaseFixture):
                 self.assertIsNone(returned.context["target_campus_id"])
                 self.assertEqual(returned.context["scoped_answer_key_history"], [])
         self.assertFalse(AnswerKeyRelease.objects.exists())
+
+    def test_answer_key_review_back_navigates_to_filtered_get_without_releasing(self):
+        client = Client()
+        client.force_login(self.release_manager)
+        center = reverse("departmental_exams:questionnaire_print_release")
+        now = timezone.localtime().replace(second=0, microsecond=0)
+        for campus_id in (0, self.campus.id):
+            with self.subTest(campus_id=campus_id):
+                url = f"{center}?cycle_status=OPEN&section=answer-key-releases&target_campus_id={campus_id}"
+                data = {
+                    "action": "bulk_answer_key_release", "review": "1", "target_campus_id": campus_id,
+                    "selections": [f"{self.parent.id}:{self.r4.id}:{self.parent.id}:{campus_id}"],
+                    "available_from": now.strftime("%Y-%m-%dT%H:%M"),
+                    "available_until": (now + timezone.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"),
+                    "sessions_concluded": "on",
+                }
+                for review, status in ((data, 200), ({**data, "available_until": data["available_from"]}, 400)):
+                    response = client.post(url, review)
+                    back = response.context["release_center_return_url"]
+                    self.assertContains(response, f'href="{back.replace("&", "&amp;")}">Back to Release Center</a>', status_code=status)
+                    target = urlsplit(back)
+                    # Same pathname and query plus a fragment can keep the browser on the POST document.
+                    self.assertNotEqual(target.query, urlsplit(url).query)
+                    self.assertEqual(target.path, center)
+                    self.assertEqual(target.fragment, "answer-key-releases-pane")
+                    self.assertEqual(parse_qs(target.query)["target_campus_id"], [str(campus_id)])
+                    returned = client.get(back)
+                    self.assertEqual(returned.status_code, 200)
+                    self.assertEqual(returned.context["initial_release_section"], "answer-key-releases")
+                    self.assertEqual(returned.context["current_cycle_status"], "OPEN")
+                    self.assertEqual(returned.context["target_campus_id"], campus_id)
+                self.assertFalse(AnswerKeyRelease.objects.exists())
 
     def test_answer_key_details_reject_direct_deny_and_wrong_target_without_writes(self):
         detail_url = reverse(

@@ -290,6 +290,26 @@ class SectionABVersionTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
         with self.assertRaises(IrreversibleError):
             migration.preserve_section_pairs(apps,type("Editor",(),{"connection":connection})())
 
+    def test_automatic_summary_preserves_v1_labels_and_links_to_workspace(self):
+        parent = self.automatic_course()
+        with patch.object(set_modes, "apply_policy", side_effect=historical_v1_plan):
+            _, _, revision = self.generate(parent)
+        self.client.force_login(self.admin)
+        summary = self.client.get(reverse("departmental_exams:automatic_generation_summary", args=[parent.cycle_id]))
+        workspace_url = reverse("departmental_exams:generation_workspace", args=[parent.id])
+        regenerate_url = reverse("departmental_exams:regenerate_exam", args=[parent.id])
+        self.assertContains(summary, f'href="{workspace_url}#generation-actions">Regenerate section sets</a>')
+        self.assertNotContains(summary, f'action="{regenerate_url}"')
+        counts = summary.context["generated"][0]["actual_set_counts"]
+        saved_codes = set(revision.generated_sets.values_list("set_code", flat=True))
+        self.assertEqual({row["set_code"] for row in counts}, saved_codes)
+        self.assertEqual({row["set_label"] for row in counts}, {f"Set {code}" for code in saved_codes})
+        workspace = self.client.get(workspace_url)
+        self.assertEqual(workspace.status_code, 200)
+        initial = workspace.context["regeneration_form"].initial
+        self.assertEqual(initial["expected_current_revision"], 1)
+        self.assertEqual(initial["input_fingerprint"], workspace.context["problem"].input_fingerprint)
+
     def test_paired_historical_reprint_keeps_saved_section_and_both_keys(self):
         parent, _=self.policy_course(shuffle=True)
         _, _, old=self.generate(parent)

@@ -1584,7 +1584,7 @@ class AutomaticGenerationSummaryService:
                             "generated_sets",
                             queryset=GeneratedExamSet.objects.prefetch_related(
                                 "items"
-                            ).order_by("set_code"),
+                            ).select_related("section_assignment").order_by("set_code"),
                         )
                     ),
                     to_attr="current_generated_revisions",
@@ -1720,6 +1720,9 @@ class AutomaticGenerationSummaryService:
                 actual_set_counts = []
                 for set_code in (sorted(sets) if current.set_policy_snapshot else (GeneratedExamSet.SetCode.A, GeneratedExamSet.SetCode.B)):
                     generated_set = sets.get(set_code)
+                    set_label = f"Set {set_code}"
+                    if generated_set and current.set_policy_snapshot.get("schema") == "section-sets-v2":
+                        set_label = f"{generated_set.saved_section_label} — Set {generated_set.display_version}"
                     campus_counts = {}
                     if generated_set is not None:
                         for item in generated_set.items.all():
@@ -1743,6 +1746,7 @@ class AutomaticGenerationSummaryService:
                     actual_set_counts.append(
                         {
                             "set_code": set_code,
+                            "set_label": set_label,
                             "total": sum(
                                 campus_row["total"]
                                 for campus_row in campus_counts.values()

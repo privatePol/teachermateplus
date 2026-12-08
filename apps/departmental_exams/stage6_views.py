@@ -104,7 +104,7 @@ def _is_ajax_request(request):
     return request.headers.get("x-requested-with") == "XMLHttpRequest"
 
 
-def _release_center_url(*, cycle_status, section, campus_id=None):
+def _release_center_url(*, cycle_status, section, campus_id=None, from_review=False):
     from .cycle_visibility import selected_cycle_status
 
     params = {
@@ -116,6 +116,9 @@ def _release_center_url(*, cycle_status, section, campus_id=None):
             params["target_campus_id"] = int(campus_id)
         except (TypeError, ValueError):
             pass
+    if from_review and section == "answer-key-releases":
+        # A distinct URL makes Back navigate away from the POST review document.
+        params["from_review"] = "1"
     return (
         reverse("departmental_exams:questionnaire_print_release")
         + "?" + urlencode(params)
@@ -971,6 +974,7 @@ def automatic_generation_summary_view(request, cycle_id):
         )
         if (
             item["can_manage_generation"]
+            and not item["revision"].set_policy_snapshot
             and item.get("regeneration_input_fingerprint")
         ):
             item["regeneration_form"] = AutomaticRegenerationRequestForm(
@@ -1190,14 +1194,17 @@ def questionnaire_print_release_view(
     if request.method == "GET" and detail_course_id is None and answer_key_detail_target is None:
         from .cycle_visibility import filter_cycle_rows
         courses = filter_cycle_rows(courses, request.GET)
+    units_by_course_id = {course.id: resolve_examination_unit(course) for course in courses}
+    active_print_campuses_by_course_id = {}
     for course in courses:
-        unit = resolve_examination_unit(course)
+        unit = units_by_course_id[course.id]
         course.print_release_campuses = QuestionnairePrintReleaseService.participating_campuses(
             unit=unit, active_only=False,
         )
         course.new_release_campuses = tuple(
             campus for campus in course.print_release_campuses if campus.is_active
         )
+        active_print_campuses_by_course_id[course.id] = course.new_release_campuses
         if detail_course_id == course.id:
             from apps.tenants.models import Campus
             history_ids = set(QuestionnairePrintRelease.objects.filter(
@@ -1420,8 +1427,7 @@ def questionnaire_print_release_view(
                 or DepartmentalExamAuthorizationService.MANAGE_GENERATION_PERMISSION
                 not in management_map[course.id]):
             continue
-        unit = resolve_examination_unit(course)
-        for campus in QuestionnairePrintReleaseService.participating_campuses(unit=unit):
+        for campus in active_print_campuses_by_course_id[course.id]:
             if request_campus_ids is None or campus.id in request_campus_ids:
                 questionnaire_campuses[campus.id] = campus
     questionnaire_campus_options = tuple(sorted(
@@ -1441,9 +1447,8 @@ def questionnaire_print_release_view(
             not in management_map[course.id]
         ):
             continue
-        unit = resolve_examination_unit(course)
         participating_ids = {
-            campus.id for campus in QuestionnairePrintReleaseService.participating_campuses(unit=unit)
+            campus.id for campus in active_print_campuses_by_course_id[course.id]
         }
         if (target_campus_id is None or not participating_ids
                 or (target_campus_id != 0 and target_campus_id not in participating_ids)
@@ -1483,36 +1488,64 @@ def questionnaire_print_release_view(
     bulk_answer_key_departments = {}
     bulk_answer_key_campuses = {}
     eligible_answer_key_revisions_by_course_id = {}
+    # The course-level release check above authorized the whole unit. Batch
+    # its recipient campus evidence and check each distinct campus grant once.
+    answer_key_member_ids = {
+        course.id: set(units_by_course_id[course.id].member_ids)
+        for course in courses if answer_key_release_map[course.id]
+        and units_by_course_id[course.id].primary.id == course.id
+    }
+    valid_answer_key_targets = set(
+        DepartmentalExamAuthorizationService.answer_key_target_offerings(
+            CycleCourseOffering.objects.filter(
+                cycle_course_id__in={pk for ids in answer_key_member_ids.values() for pk in ids},
+                cycle_course__inclusion_status=CycleCourse.InclusionStatus.INCLUDED,
+            ),
+            require_active_campus=False,
+        ).values_list("cycle_course_id", "campus_id")
+    )
+    answer_key_campus_permissions = {}
+
+    def allows_answer_key_target(course_id, recipient_id, campus):
+        if (
+            recipient_id not in answer_key_member_ids.get(course_id, ())
+            or (recipient_id, campus.id) not in valid_answer_key_targets
+            or (request_campus_ids is not None and campus.id not in request_campus_ids)
+        ):
+            return False
+        if campus.id not in answer_key_campus_permissions:
+            answer_key_campus_permissions[campus.id] = (
+                DepartmentalExamAuthorizationService.has_answer_key_campus_permission(
+                    user=request.user, tenant_id=tenant_id, campus_id=campus.id,
+                )
+            )
+        return answer_key_campus_permissions[campus.id]
+
     for course in courses:
-        if not answer_key_release_map[course.id]:
+        if course.id not in answer_key_member_ids:
             continue
-        unit = resolve_examination_unit(course)
-        if unit.primary.id != course.id:
-            continue
+        unit = units_by_course_id[course.id]
         eligible_revisions = [
             revision for revision in course.generation_revisions.all()
             if AnswerKeyReleaseService.revision_is_eligible(revision)
         ]
         eligible_answer_key_revisions_by_course_id[course.id] = eligible_revisions
         for recipient in unit.members:
+            snapshots = (
+                course.offering_snapshots.all() if recipient.id == course.id
+                else recipient.offering_snapshots.select_related("campus").all()
+            )
             recipient_campuses = {
                 snapshot.campus_id: snapshot.campus
-                for snapshot in recipient.offering_snapshots.select_related("campus").all()
+                for snapshot in snapshots
                 if snapshot.campus.is_active
             }
+            allowed_campuses = {
+                campus.id: campus for campus in recipient_campuses.values()
+                if allows_answer_key_target(course.id, recipient.id, campus)
+            }
             if target_campus_id == 0 and recipient_campuses and len(eligible_revisions) == 1:
-                all_allowed = request_campus_ids is None or set(recipient_campuses).issubset(request_campus_ids)
-                if all_allowed:
-                    for campus in recipient_campuses.values():
-                        try:
-                            DepartmentalExamAuthorizationService.require_answer_key_target(
-                                user=request.user, cycle_course=course,
-                                recipient_course=recipient, target_campus_id=campus.id,
-                            )
-                        except PermissionDenied:
-                            all_allowed = False
-                            break
-                if all_allowed:
+                if recipient_campuses.keys() == allowed_campuses.keys():
                     revision = eligible_revisions[0]
                     department = recipient.responsible_department or recipient.course.exam_department
                     if department:
@@ -1532,24 +1565,12 @@ def questionnaire_print_release_view(
                         "release_status": "Review all campus states",
                         "filter_release_status": "Review all campus states",
                     })
-            for snapshot in recipient.offering_snapshots.select_related("campus").all():
-                campus = snapshot.campus
-                if request_campus_ids is not None and campus.id not in request_campus_ids:
-                    continue
-                try:
-                    DepartmentalExamAuthorizationService.require_answer_key_target(
-                        user=request.user, cycle_course=course,
-                        recipient_course=recipient, target_campus_id=campus.id,
-                    )
-                except PermissionDenied:
-                    continue
+            for campus in allowed_campuses.values():
                 bulk_answer_key_campuses[campus.id] = campus
                 if campus.id != target_campus_id or len(eligible_revisions) != 1:
                     continue
                 revision = eligible_revisions[0]
                 value = f"{course.id}:{revision.id}:{recipient.id}:{campus.id}"
-                if any(row["value"] == value for row in bulk_answer_key_rows):
-                    continue
                 history = [
                     release for release in course.answer_key_release_history
                     if release.scope_kind == AnswerKeyRelease.ScopeKind.SCOPED
@@ -1696,7 +1717,10 @@ def questionnaire_print_release_view(
                     return render(request, "departmental_exams/admin/_release_selection_review.html", {
                         "review_section": "Questionnaire" if kind == "questionnaire" else "Answer Key",
                         "review_post_url": review_url,
-                        "release_center_return_url": review_url,
+                        "release_center_return_url": _release_center_url(
+                            cycle_status=current_cycle_status, section=review_section,
+                            campus_id=payload["campus_id"], from_review=True,
+                        ),
                         "final_action": action,
                         "review_token": review_token,
                         "review_campus_id": payload["campus_id"],
@@ -1708,7 +1732,7 @@ def questionnaire_print_release_view(
                         "review_all_campuses": review_form.cleaned_data["target_campus_id"] == 0,
                     })
             review_campus_id = review_form.cleaned_data.get("target_campus_id")
-            if review_campus_id not in bulk_answer_key_campuses:
+            if review_campus_id != 0 and review_campus_id not in bulk_answer_key_campuses:
                 review_campus_id = None
             return render(
                 request,
@@ -1720,6 +1744,7 @@ def questionnaire_print_release_view(
                         cycle_status=current_cycle_status,
                         section=("questionnaire-releases" if action == "bulk_release" else "answer-key-releases"),
                         campus_id=review_campus_id,
+                        from_review=True,
                     ),
                 },
                 status=400,
@@ -1733,6 +1758,7 @@ def questionnaire_print_release_view(
                         cycle_status=current_cycle_status,
                         section=("questionnaire-releases" if action == "bulk_release" else "answer-key-releases"),
                         campus_id=target_campus_id,
+                        from_review=True,
                     ),
                 }, status=400)
             try:
@@ -1749,6 +1775,7 @@ def questionnaire_print_release_view(
                         cycle_status=current_cycle_status,
                         section=("questionnaire-releases" if action == "bulk_release" else "answer-key-releases"),
                         campus_id=target_campus_id,
+                        from_review=True,
                     ),
                 }, status=400)
             return _release_action_success(
@@ -2153,7 +2180,6 @@ def questionnaire_print_release_view(
             )
     scoped_answer_key_history = []
     historical_answer_key_campuses = {}
-    authorized_history_targets = {}
     for course in courses:
         if not answer_key_release_map[course.id]:
             continue
@@ -2166,20 +2192,7 @@ def questionnaire_print_release_view(
         for release in course.answer_key_release_history:
             if release.scope_kind != AnswerKeyRelease.ScopeKind.SCOPED:
                 continue
-            if request_campus_ids is not None and release.target_campus_id not in request_campus_ids:
-                continue
-            target_key = (course.id, release.recipient_course_id, release.target_campus_id)
-            if target_key not in authorized_history_targets:
-                try:
-                    DepartmentalExamAuthorizationService.require_answer_key_target(
-                        user=request.user, cycle_course=course, recipient_course=release.recipient_course,
-                        target_campus_id=release.target_campus_id, require_active_campus=False,
-                    )
-                except PermissionDenied:
-                    authorized_history_targets[target_key] = False
-                else:
-                    authorized_history_targets[target_key] = True
-            if not authorized_history_targets[target_key]:
+            if not allows_answer_key_target(course.id, release.recipient_course_id, release.target_campus):
                 continue
             historical_answer_key_campuses[release.target_campus_id] = release.target_campus
             if release.target_campus_id == target_campus_id:

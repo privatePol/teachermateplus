@@ -15,7 +15,7 @@ from .automatic_workflow import AutomaticContributionReopenService
 from .contribution_services import QuestionMutationService
 from .generation_readiness import Stage6ReadinessService
 from .generation_services import ExamGenerationService
-from .models import (CourseExamConfiguration, CycleCourseOffering, ExamGeneratorPolicy,
+from .models import (AnswerKeyRelease, CourseExamConfiguration, CycleCourseOffering, ExamGeneratorPolicy,
     FacultyContribution, FacultyContributionEligibilitySource, GeneratedExamItem,
     PersonalizedAnswerSheetAssignment, Question)
 from .questionnaire_printing import QuestionnairePrintReleaseService
@@ -83,10 +83,21 @@ class SavedSetOutputRemediationTests(Stage6BGenerationFixtureMixin, Stage4TestCa
             self.assertTrue(entry.redirect_chain or summary_url in Links(entry).hrefs)
         summary = client.get(summary_url)
         self.assertEqual(summary.status_code, 200)
+        workspace_url = reverse("departmental_exams:generation_workspace", args=[course.id])
+        regenerate_url = reverse("departmental_exams:regenerate_exam", args=[course.id])
+        self.assertIn(workspace_url + "#generation-actions", Links(summary).hrefs)
+        self.assertContains(summary, "Regenerate section sets", count=1)
+        self.assertNotContains(summary, f'action="{regenerate_url}"')
+        workspace = client.get(workspace_url)
+        self.assertContains(workspace, f'action="{regenerate_url}"')
+        self.assertContains(workspace, 'id="generation-actions"')
+        for binding in revision.section_set_assignments.all():
+            self.assertContains(summary, f"{binding.section_label_snapshot} — Set {binding.version_code}")
         detail_url = reverse("departmental_exams:generated_revision_detail", args=[revision.id])
         self.assertIn(detail_url, Links(summary).hrefs)
         detail = client.get(detail_url)
         self.assertEqual(detail.status_code, 200)
+        self.assertFalse(AnswerKeyRelease.objects.exists())
         for saved_set in sets:
             key_url = reverse("departmental_exams:generation_answer_key", args=[revision.id, saved_set.set_code])
             self.assertIn(key_url, Links(detail).hrefs)
@@ -95,6 +106,7 @@ class SavedSetOutputRemediationTests(Stage6BGenerationFixtureMixin, Stage4TestCa
             self.assertEqual(key.context["set_code"], saved_set.set_code)
             self.assertEqual([i["correct_answer_snapshot"] for i in key.context["items"]],
                 list(saved_set.items.order_by("position").values_list("correct_answer_snapshot", flat=True)))
+        self.assertFalse(AnswerKeyRelease.objects.exists())
         center = client.get(reverse("departmental_exams:questionnaire_print_release"))
         self.assertEqual(center.status_code, 200)
         release_detail_url = reverse("departmental_exams:questionnaire_print_release_details", args=[course.id])

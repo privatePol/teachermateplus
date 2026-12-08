@@ -2,7 +2,7 @@ import hashlib
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, F, OuterRef, Q
 from django.utils import timezone
 
 from apps.academics.models import CourseOffering
@@ -1706,23 +1706,36 @@ class DepartmentalExamAuthorizationService:
             recipient_course.cycle_id != cycle_course.cycle_id
             or recipient_course.inclusion_status != CycleCourse.InclusionStatus.INCLUDED
             or resolve_examination_unit(recipient_course).primary.id != cycle_course.id
-            or not recipient_course.offering_snapshots.filter(
-                campus_id=target_campus_id,
-                campus__tenant_id=cycle_course.cycle.tenant_id,
-                **({"campus__is_active": True} if require_active_campus else {}),
-                offering__tenant_id=cycle_course.cycle.tenant_id,
-                offering__campus_id=target_campus_id,
-                offering__course_id=recipient_course.course_id,
-                offering__academic_year_id=cycle_course.cycle.academic_year_id,
-                offering__term_id=cycle_course.cycle.term_id,
+            or not cls.answer_key_target_offerings(
+                recipient_course.offering_snapshots.filter(campus_id=target_campus_id),
+                require_active_campus=require_active_campus,
             ).exists()
         ):
             raise PermissionDenied("The Answer Key recipient course/campus is outside this examination unit.")
-        if not cls._has_scoped_permission(
-            user=user, permission=cls.RELEASE_ANSWER_KEYS_PERMISSION,
+        if not cls.has_answer_key_campus_permission(
+            user=user,
             tenant_id=cycle_course.cycle.tenant_id, campus_id=target_campus_id,
         ):
             raise PermissionDenied("You do not have Answer Key release authority for the target campus.")
+
+    @staticmethod
+    def answer_key_target_offerings(queryset, *, require_active_campus):
+        return queryset.filter(
+            campus__tenant_id=F("cycle_course__cycle__tenant_id"),
+            offering__tenant_id=F("cycle_course__cycle__tenant_id"),
+            offering__campus_id=F("campus_id"),
+            offering__course_id=F("cycle_course__course_id"),
+            offering__academic_year_id=F("cycle_course__cycle__academic_year_id"),
+            offering__term_id=F("cycle_course__cycle__term_id"),
+            **({"campus__is_active": True} if require_active_campus else {}),
+        )
+
+    @classmethod
+    def has_answer_key_campus_permission(cls, *, user, tenant_id, campus_id):
+        return cls._has_scoped_permission(
+            user=user, permission=cls.RELEASE_ANSWER_KEYS_PERMISSION,
+            tenant_id=tenant_id, campus_id=campus_id,
+        )
 
     @classmethod
     def can_release_answer_keys(cls, *, user, cycle_course):
