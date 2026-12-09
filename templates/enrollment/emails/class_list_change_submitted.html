@@ -1,0 +1,41 @@
+<!doctype html>
+<html>
+  <body style="margin:0;padding:0;background:#f4f7f5;font-family:Arial,sans-serif;color:#1f3328;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f7f5;padding:24px 0;">
+      <tr><td align="center">
+        <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #dce7df;border-radius:16px;overflow:hidden;box-shadow:0 12px 36px rgba(32,66,44,0.16);">
+          <tr><td style="padding:20px 28px;background:linear-gradient(90deg,#1f6a3d 0%,#2f8a4f 45%,#bfa629 100%);">
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>
+              <td style="vertical-align:middle;">{% if email_logo_src %}<img src="{{ email_logo_src }}" alt="NCBA" style="display:block;max-height:54px;width:auto;border:0;">{% else %}<div style="font-size:20px;font-weight:800;color:#ffffff;">NCBA</div>{% endif %}</td>
+              <td align="right" style="vertical-align:middle;color:#f5f6e9;font-size:12px;letter-spacing:0.1em;font-weight:700;">CLASS LIST CHANGE REQUEST</td>
+            </tr></table>
+          </td></tr>
+          <tr><td style="padding:22px;">
+            <h1 style="font-size:20px;margin:0 0 14px;color:#17452d;">{{ subject_message }}</h1>
+            <p style="margin:0 0 16px;">A faculty class list change request is waiting for Campus Admin review.</p>
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px;">
+              <tr><td style="padding:7px;border-bottom:1px solid #edf2ef;font-weight:700;">Request ID</td><td style="padding:7px;border-bottom:1px solid #edf2ef;">{{ request_id }}</td></tr>
+              <tr><td style="padding:7px;border-bottom:1px solid #edf2ef;font-weight:700;">Campus</td><td style="padding:7px;border-bottom:1px solid #edf2ef;">{{ campus_name }}</td></tr>
+              <tr><td style="padding:7px;border-bottom:1px solid #edf2ef;font-weight:700;">Requesting faculty</td><td style="padding:7px;border-bottom:1px solid #edf2ef;">{{ faculty_name }}<br>{{ faculty_email|default:"Not supplied" }}</td></tr>
+              <tr><td style="padding:7px;border-bottom:1px solid #edf2ef;font-weight:700;">Course</td><td style="padding:7px;border-bottom:1px solid #edf2ef;">{{ course_code }} - {{ course_title }}</td></tr>
+              <tr><td style="padding:7px;border-bottom:1px solid #edf2ef;font-weight:700;">Class / section</td><td style="padding:7px;border-bottom:1px solid #edf2ef;">{{ section_code }}{% if section_name %} - {{ section_name }}{% endif %}</td></tr>
+              <tr><td style="padding:7px;border-bottom:1px solid #edf2ef;font-weight:700;">Academic year / term</td><td style="padding:7px;border-bottom:1px solid #edf2ef;">{{ academic_year }} / {{ term_code }} - {{ term_name }}</td></tr>
+              <tr><td style="padding:7px;border-bottom:1px solid #edf2ef;font-weight:700;">Request type</td><td style="padding:7px;border-bottom:1px solid #edf2ef;">{{ request_type }}</td></tr>
+              <tr><td style="padding:7px;border-bottom:1px solid #edf2ef;font-weight:700;">Status at submission</td><td style="padding:7px;border-bottom:1px solid #edf2ef;">{{ submission_status }}</td></tr>
+            </table>
+            <div style="margin-top:16px;padding:14px;background:#f7fbf8;border:1px solid #dce7df;border-radius:6px;">
+              <strong>Faculty remarks</strong><div style="margin-top:8px;white-space:pre-wrap;">{{ remarks|default:"Not supplied" }}</div>
+            </div>
+            <h2 style="font-size:16px;color:#17452d;margin:18px 0 10px;">Affected students ({{ students|length }})</h2>
+            <table width="100%" cellpadding="7" cellspacing="0" style="border-collapse:collapse;font-size:14px;">
+              <thead><tr style="background:#f7fbf8;"><th align="left" scope="col">Student number</th><th align="left" scope="col">Student name</th></tr></thead>
+              <tbody>{% for student in students %}<tr><td style="border-bottom:1px solid #edf2ef;">{{ student.number|default:"Student number not supplied" }}</td><td style="border-bottom:1px solid #edf2ef;">{{ student.name|default:"Student name not supplied" }}{% if student.manual %}<br><span style="color:#50685a;">Manual reference</span>{% endif %}</td></tr>{% endfor %}</tbody>
+            </table>
+            <p style="margin:22px 0 16px;"><a href="{{ review_url }}" style="display:inline-block;background:#1f6a3d;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:6px;font-weight:700;">Review Class List Change Request</a></p>
+            <p style="margin:0;color:#50685a;font-size:12px;">Sign in with an authorized Admin Portal account to review this request.</p>
+          </td></tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+</html>

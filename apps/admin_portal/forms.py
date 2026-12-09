@@ -3653,6 +3653,13 @@ class ConfigurableFeatureSettingForm(forms.Form):
         label="Allow stored signatures on Correction Official Report",
         help_text="When enabled, TeacherMate+ may place stored requester and approver signatures on the official correction PDF when those users have uploaded a signature.",
     )
+    cml_change_request_email_enabled = forms.BooleanField(
+        required=False,
+        label="CML Change Request Email Notification",
+        help_text="Default off. Email authorized Campus Admins for new class list change requests. "
+                  "Disabling pauses queued emails; re-enabling resumes eligible queued emails only. "
+                  "Historical requests are never backfilled.",
+    )
     correction_submission_approval_email_enabled = forms.BooleanField(
         required=False,
         label="Enable approval notification email on correction submission",

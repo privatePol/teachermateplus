@@ -193,3 +193,45 @@ class ClassListChangeRequestItem(TimeStampedModel):
 
     def __str__(self):
         return f"{self.request_id}:{self.student_id or self.enrollment_id or 'manual'}"
+
+
+class ClassListChangeEmailDelivery(TimeStampedModel):
+    """Submission-only outbox; SENT means email backend acceptance, not inbox delivery."""
+
+    class Event(models.TextChoices):
+        SUBMITTED = "SUBMITTED", "Submitted"
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        PROCESSING = "PROCESSING", "Processing"
+        SENT = "SENT", "Accepted by email backend"
+        FAILED = "FAILED", "Failed"
+        SKIPPED = "SKIPPED", "Skipped"
+
+    request = models.ForeignKey(ClassListChangeRequest, on_delete=models.PROTECT, related_name="email_deliveries")
+    recipient = models.ForeignKey("accounts.User", on_delete=models.PROTECT, related_name="cml_email_deliveries")
+    tenant = models.ForeignKey("tenants.Tenant", on_delete=models.PROTECT)
+    campus = models.ForeignKey("tenants.Campus", on_delete=models.PROTECT)
+    event = models.CharField(max_length=16, choices=Event.choices, default=Event.SUBMITTED)
+    recipient_email = models.EmailField()
+    submission_context = models.JSONField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    attempt_count = models.PositiveIntegerField(default=0)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    next_attempt_at = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    claim_token = models.UUIDField(null=True, blank=True)
+    claimed_until = models.DateTimeField(null=True, blank=True)
+    outcome_code = models.CharField(max_length=48, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["request", "event", "recipient"], name="uq_cml_email_recipient"),
+            models.UniqueConstraint(fields=["request", "event", "recipient_email"], name="uq_cml_email_address"),
+        ]
+        indexes = [
+            models.Index(fields=["status", "next_attempt_at"], name="idx_cml_email_due"),
+            models.Index(fields=["status", "claimed_until"], name="idx_cml_email_lease"),
+            models.Index(fields=["tenant", "campus", "created_at"], name="idx_cml_email_scope"),
+        ]
+        ordering = ["created_at", "id"]

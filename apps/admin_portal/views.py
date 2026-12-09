@@ -4531,6 +4531,7 @@ def configurable_features_settings_view(request):
         tenant_id=tenant_id,
         default=False,
     )
+    current_cml_email_enabled = FeatureSettingsService.is_cml_change_request_email_enabled(tenant_id=tenant_id)
     current_submission_email_enabled = FeatureSettingsService.is_correction_submission_approval_email_enabled(
         tenant_id=tenant_id,
         default=False,
@@ -4830,6 +4831,7 @@ def configurable_features_settings_view(request):
             "user_signatures_enabled": current_user_signatures_enabled,
             "user_signatures_final_clearance_enabled": current_user_signatures_final_clearance_enabled,
             "user_signatures_correction_report_enabled": current_user_signatures_correction_report_enabled,
+            "cml_change_request_email_enabled": current_cml_email_enabled,
             "correction_submission_approval_email_enabled": current_submission_email_enabled,
             "correction_submission_approval_email_roles": role_queryset.filter(code__in=current_submission_email_role_codes),
             "correction_registrar_auto_email_enabled": current_auto_email_enabled,
@@ -5093,6 +5095,11 @@ def configurable_features_settings_view(request):
             tenant_id=tenant_id,
             value_type="BOOL",
             is_active=True,
+        )
+        SystemSettingService.set(
+            FeatureSettingsService.CML_CHANGE_REQUEST_EMAIL_ENABLED_KEY,
+            bool(form.cleaned_data["cml_change_request_email_enabled"]),
+            tenant_id=tenant_id, value_type="BOOL", is_active=True,
         )
         SystemSettingService.set(
             FeatureSettingsService.CORRECTION_SUBMISSION_APPROVAL_EMAIL_ENABLED_KEY,
@@ -5542,6 +5549,7 @@ def configurable_features_settings_view(request):
                 "user_signatures_enabled": current_user_signatures_enabled,
                 "user_signatures_final_clearance_enabled": current_user_signatures_final_clearance_enabled,
                 "user_signatures_correction_report_enabled": current_user_signatures_correction_report_enabled,
+                "cml_change_request_email_enabled": current_cml_email_enabled,
                 "correction_submission_approval_email_enabled": current_submission_email_enabled,
                 "correction_submission_approval_email_role_codes": current_submission_email_role_codes,
                 "correction_registrar_auto_email_enabled": current_auto_email_enabled,
@@ -5643,6 +5651,7 @@ def configurable_features_settings_view(request):
                 "user_signatures_correction_report_enabled": bool(
                     form.cleaned_data["user_signatures_correction_report_enabled"]
                 ),
+                "cml_change_request_email_enabled": bool(form.cleaned_data["cml_change_request_email_enabled"]),
                 "correction_submission_approval_email_enabled": bool(
                     form.cleaned_data["correction_submission_approval_email_enabled"]
                 ),
@@ -5763,6 +5772,7 @@ def configurable_features_settings_view(request):
                     FeatureSettingsService.USER_SIGNATURES_ENABLED_KEY,
                     FeatureSettingsService.USER_SIGNATURES_FINAL_CLEARANCE_ENABLED_KEY,
                     FeatureSettingsService.USER_SIGNATURES_CORRECTION_REPORT_ENABLED_KEY,
+                    FeatureSettingsService.CML_CHANGE_REQUEST_EMAIL_ENABLED_KEY,
                     FeatureSettingsService.CORRECTION_SUBMISSION_APPROVAL_EMAIL_ENABLED_KEY,
                     FeatureSettingsService.CORRECTION_SUBMISSION_APPROVAL_EMAIL_ROLE_CODES_KEY,
                     FeatureSettingsService.CORRECTION_REGISTRAR_AUTO_EMAIL_ENABLED_KEY,

@@ -219,6 +219,19 @@
   </div>
 
   <div class="card border-0 shadow-sm settings-card is-collapsed">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-cml-email" aria-expanded="false" aria-controls="feature-card-cml-email"><strong>CML Change Request Email Notification</strong><span class="toggle-indicator" aria-hidden="true">+</span></button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-cml-email" aria-expanded="false" aria-controls="feature-card-cml-email"><span class="settings-card-summary-title">CML Change Request Email Notification</span><span class="settings-card-summary-text">Notify authorized Campus Admins when faculty submit new class list change requests.</span></button>
+    <div id="feature-card-cml-email" class="collapse"><div class="card-body">
+      <div class="form-check form-switch mb-3">
+        {{ form.cml_change_request_email_enabled }}
+        <label class="form-check-label" for="{{ form.cml_change_request_email_enabled.id_for_label }}">{{ form.cml_change_request_email_enabled.label }}</label>
+        <div class="form-text">{{ form.cml_change_request_email_enabled.help_text }}</div>
+        {% for error in form.cml_change_request_email_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+    </div></div>
+  </div>
+
+  <div class="card border-0 shadow-sm settings-card is-collapsed">
     <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-correction-official-report" aria-expanded="false" aria-controls="feature-card-correction-official-report">
       <strong>Correction Official Report</strong>
       <span class="toggle-indicator" aria-hidden="true">⌄</span>

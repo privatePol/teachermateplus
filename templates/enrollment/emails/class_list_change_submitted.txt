@@ -1,0 +1,25 @@
+{% autoescape off %}NCBA | TeacherMatePlus
+{{ subject_message }}
+
+Request ID: {{ request_id }}
+Campus: {{ campus_name }}
+Requesting faculty: {{ faculty_name }}
+Faculty email: {{ faculty_email|default:"Not supplied" }}
+Course: {{ course_code }} - {{ course_title }}
+Class / section: {{ section_code }}{% if section_name %} - {{ section_name }}{% endif %}
+Academic year: {{ academic_year }}
+Term: {{ term_code }} - {{ term_name }}
+Request type: {{ request_type }}
+Status at submission: {{ submission_status }}
+
+Faculty remarks:
+{{ remarks|default:"Not supplied" }}
+
+Affected students ({{ students|length }}):
+{% for student in students %}{{ forloop.counter }}. {{ student.number|default:"Student number not supplied" }} - {{ student.name|default:"Student name not supplied" }}{% if student.manual %} (Manual reference){% endif %}
+{% endfor %}
+Review Class List Change Request:
+{{ review_url }}
+
+Sign in with an authorized Admin Portal account to review this request.
+{% endautoescape %}

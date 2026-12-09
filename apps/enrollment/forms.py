@@ -130,7 +130,7 @@ class ClassListAddRequestForm(forms.Form):
             cleaned["student_name"] = f"{student.last_name}, {student.first_name}"
         else:
             cleaned["student_number"] = student_number
-            cleaned["student_name"] = student_name or student_number
+            cleaned["student_name"] = student_name
         return cleaned
 
 

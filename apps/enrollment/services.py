@@ -735,6 +735,11 @@ class ClassListChangeRequestService:
                     reference_student_no=enrollment.student.student_no,
                     reference_student_name=f"{enrollment.student.last_name}, {enrollment.student.first_name}",
                 )
+        from apps.enrollment.notifications import ClassListChangeNotificationService
+
+        ClassListChangeNotificationService.queue_submission(
+            request_obj, manual_student_name=student_name, manual_student_number=student_number,
+        )
         return request_obj
 
     @classmethod

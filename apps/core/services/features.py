@@ -5,6 +5,14 @@ from apps.tenants.models import SystemSetting
 
 
 class FeatureSettingsService:
+    CML_CHANGE_REQUEST_EMAIL_ENABLED_KEY = "FEATURE_CML_CHANGE_REQUEST_EMAIL_ENABLED"
+
+    @classmethod
+    def is_cml_change_request_email_enabled(cls, *, tenant_id: int | None) -> bool:
+        return bool(SystemSettingService.get(
+            cls.CML_CHANGE_REQUEST_EMAIL_ENABLED_KEY, tenant_id=tenant_id, default=False,
+        ))
+
     FACULTY_ATTENDANCE_ENABLED_KEY = "FEATURE_FACULTY_ATTENDANCE_ENABLED"
     FACULTY_ATTENDANCE_FACULTY_VISIBILITY_ENABLED_KEY = (
         "FEATURE_FACULTY_ATTENDANCE_FACULTY_VISIBILITY_ENABLED"
