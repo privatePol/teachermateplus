@@ -45,6 +45,8 @@ class FeatureSettingsService:
     CORRECTION_REGISTRAR_AUTO_EMAIL_ROLE_CODES_KEY = "FEATURE_CORRECTION_REGISTRAR_AUTO_EMAIL_ROLE_CODES"
     CORRECTION_REGISTRAR_DEFAULT_RECIPIENTS_KEY = "FEATURE_CORRECTION_REGISTRAR_DEFAULT_RECIPIENTS"
     CORRECTION_REGISTRAR_CAMPUS_RECIPIENTS_KEY = "FEATURE_CORRECTION_REGISTRAR_CAMPUS_RECIPIENTS"
+    FACULTY_ACCOUNT_REVIEW_ENABLED_KEY = "FEATURE_FACULTY_ACCOUNT_REVIEW_ENABLED"
+    FACULTY_ASSIGNMENT_ACCEPTANCE_ANALYTICS_ENABLED_KEY = "FEATURE_FACULTY_ASSIGNMENT_ACCEPTANCE_ANALYTICS_ENABLED"
     FACULTY_ASSIGNMENT_REMINDERS_ENABLED_KEY = "FEATURE_FACULTY_ASSIGNMENT_REMINDERS_ENABLED"
     FACULTY_ASSIGNMENT_AUTO_EXPIRE_ENABLED_KEY = "FEATURE_FACULTY_ASSIGNMENT_AUTO_EXPIRE_ENABLED"
     FACULTY_ASSIGNMENT_PRIMARY_DEFAULT_ENABLED_KEY = "FEATURE_FACULTY_ASSIGNMENT_PRIMARY_DEFAULT_ENABLED"
@@ -253,6 +255,18 @@ class FeatureSettingsService:
                 emails = []
             normalized[str(campus_id)] = emails
         return normalized
+
+    @classmethod
+    def is_faculty_account_review_enabled(cls, *, tenant_id: int | None) -> bool:
+        return bool(tenant_id and SystemSettingService.get(
+            cls.FACULTY_ACCOUNT_REVIEW_ENABLED_KEY, tenant_id=tenant_id, default=False,
+        ))
+
+    @classmethod
+    def is_faculty_assignment_acceptance_analytics_enabled(cls, *, tenant_id: int | None) -> bool:
+        return bool(tenant_id and SystemSettingService.get(
+            cls.FACULTY_ASSIGNMENT_ACCEPTANCE_ANALYTICS_ENABLED_KEY, tenant_id=tenant_id, default=False,
+        ))
 
     @classmethod
     def is_faculty_assignment_reminders_enabled(cls, *, tenant_id: int | None, default: bool = True) -> bool:

@@ -158,10 +158,14 @@ class LearningSelection(Selection):
                         tenant_id=request.scope["tenant_id"], campus_id=campus.id,
                     )
                 if roles and all(row.role.code == "COLLEGE_DEAN" for row in self.monitoring_roles):
+                    if departments is None:
+                        departments = ScopeService.get_accessible_department_ids(
+                            request.user, tenant_id=request.scope["tenant_id"], campus_id=campus.id,
+                        )
                     departments = AdminScopeService._college_dean_area_chair_department_ids(
                         request, tenant_ids=[request.scope["tenant_id"]], campus_ids=[campus.id],
                         dean_department_ids=departments,
-                    ) if departments is None or departments else []
+                    )
             faculty = UserRole.objects.filter(
                 Q(tenant_id=request.scope["tenant_id"]) | Q(
                     tenant__isnull=True, user__default_tenant_id=request.scope["tenant_id"]),

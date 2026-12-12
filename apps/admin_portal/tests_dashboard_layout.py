@@ -4,16 +4,19 @@ from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from django.contrib.sessions.models import Session
 from django.db import connection
 from django.db.models.query import QuerySet
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.accounts.login_control import LoginAccessService
 from apps.accounts.models import User
 from apps.academics.models import AcademicYear, Course, CourseOffering, FacultyAssignment, Section, Term
 from apps.academics.services import AcademicGovernanceService
+from apps.core.services.features import FeatureSettingsService
 from apps.core.services.scope import ScopeService
 from apps.core.services.settings import SystemSettingService
 from apps.enrollment.models import ClassListChangeRequest, ClassListChangeRequestItem
@@ -638,3 +641,330 @@ class DashboardQueueTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['correction']['pending_count'], 1)
         self.assertEqual(response.json()['cml']['pending_count'], 1)
+
+
+class FacultyDashboardReportingTests(TestCase):
+    clone_offering = DashboardQueueTests.clone_offering
+    cml = DashboardQueueTests.cml
+    multi_campus_cml = DashboardQueueTests.multi_campus_cml
+
+    def setUp(self):
+        DashboardQueueTests.setUp(self)
+        permission, _ = Permission.objects.get_or_create(
+            code="faculty_assignments.read", defaults={"module": "faculty_assignments", "action": "read"},
+        )
+        RolePermission.objects.get_or_create(role=Role.objects.get(code="DEAN"), permission=permission)
+        self.flags = (
+            FeatureSettingsService.FACULTY_ACCOUNT_REVIEW_ENABLED_KEY,
+            FeatureSettingsService.FACULTY_ASSIGNMENT_ACCEPTANCE_ANALYTICS_ENABLED_KEY,
+        )
+        for key in self.flags:
+            SystemSettingService.set(key, True, tenant_id=self.tenant.pk, value_type="BOOL")
+
+    def faculty(self, username, *, campus=None, legacy=False, active=True):
+        campus = campus or self.campus
+        user = User.objects.create_user(
+            username=username, email=f"{username}@example.test", first_name=username, is_active=active,
+            default_tenant=self.tenant, default_campus=campus, default_department=self.department,
+        )
+        UserRole.objects.create(
+            user=user, role=Role.objects.get(code="FACULTY"),
+            tenant=None if legacy else self.tenant, campus=None if legacy else campus,
+            department=None if legacy else self.department,
+        )
+        return user
+
+    def dashboard(self, **params):
+        response = self.client.get(reverse("admin_portal:dashboard"), params)
+        self.assertEqual(response.status_code, 200)
+        return response
+
+    def outstanding_offering(self, suffix, **kwargs):
+        section = Section.objects.create(
+            tenant=self.tenant, campus=self.campus, department=self.department, program=self.program,
+            code=suffix, name=suffix,
+        )
+        return self.clone_offering(section_id=section.pk, **kwargs)
+
+    def poll(self, token, *, details=False, **params):
+        name = "assignment_acceptance_details" if details else "assignment_acceptance_summary"
+        return self.client.get(reverse("admin_portal:" + name), {"scope_token": token, **params})
+
+    def test_accounts_require_no_current_load_and_protect_other_responsibilities(self):
+        campus, _, other = self.multi_campus_cml()
+        reviewer = self.faculty("Eligible reviewer", legacy=True)
+        UserRole.objects.create(user=reviewer, role=Role.objects.get(code="FACULTY"),
+                                tenant=self.tenant, campus=self.campus)
+        UserRole.objects.create(user=reviewer, role=Role.objects.get(code="FACULTY"),
+                                tenant=self.tenant, campus=campus)
+        pending = self.faculty("Protected by pending")
+        FacultyAssignment.objects.create(offering=self.offering, faculty_user=pending)
+        elsewhere = self.faculty("Protected elsewhere")
+        FacultyAssignment.objects.create(offering=other.offering, faculty_user=elsewhere)
+        other_role = self.faculty("Protected institutional role")
+        UserRole.objects.create(user=other_role, role=Role.objects.get(code="DEAN"), tenant=self.tenant, campus=self.campus)
+        staff = self.faculty("Protected staff")
+        staff.is_staff = True
+        staff.save(update_fields=["is_staff"])
+        self.faculty("Inactive faculty", active=False)
+        User.objects.create_user(username="nonfaculty", email="nonfaculty@example.test")
+        response = self.dashboard(campus_scope="authorized")
+        counts = response.context["faculty_account_review"]
+        self.assertEqual(counts["total"], 1)
+        self.assertEqual([row["count"] for row in counts["campuses"]], [1, 1])
+        report = self.client.get(reverse("admin_portal:faculty_account_review"), {"campus_scope": "authorized"})
+        self.assertEqual(report.status_code, 200)
+        self.assertContains(report, reviewer.email, count=2)
+        for user in (pending, elsewhere, other_role, staff):
+            self.assertNotContains(report, user.email)
+
+    def test_dean_with_inactive_scope_cannot_fall_back_to_unrelated_area_chairs(self):
+        outside = Department.objects.create(tenant=self.tenant, campus=self.campus, code="UNSUP", name="Unsupervised")
+        outside_program = Program.objects.create(
+            tenant=self.tenant, campus=self.campus, department=outside, code="UNSUP", name="Unsupervised",
+        )
+        outside_section = Section.objects.create(
+            tenant=self.tenant, campus=self.campus, department=outside, program=outside_program,
+            code="UNSUP", name="Unsupervised",
+        )
+        outside_course = Course.objects.create(
+            tenant=self.tenant, campus=self.campus, department=outside, code="UNSUP", title="Unsupervised course",
+        )
+        outside_offering = self.clone_offering(
+            department_id=outside.pk, program_id=outside_program.pk,
+            section_id=outside_section.pk, course_id=outside_course.pk,
+        )
+        pending = self.faculty("outside-dean-load")
+        unassigned = self.faculty("outside-dean-account")
+        UserRole.objects.filter(user__in=[pending, unassigned]).update(department=outside)
+        FacultyAssignment.objects.create(offering=outside_offering, faculty_user=pending)
+        inside_account = self.faculty("inside-dean-account")
+        chair = User.objects.create_user(username="remediation-area-chair", email="chair-remediation@example.test")
+        chair_role = Role.objects.create(code="REMEDIATION_AC", name="Fixture Area Chair")
+        for department in (self.department, outside):
+            UserRole.objects.create(
+                user=chair, role=chair_role, tenant=self.tenant, campus=self.campus, department=department,
+            )
+        dean, _ = Role.objects.get_or_create(code="COLLEGE_DEAN", defaults={"name": "College Dean"})
+        for permission_id in RolePermission.objects.filter(role__code="DEAN").values_list("permission_id", flat=True):
+            RolePermission.objects.get_or_create(role=dean, permission_id=permission_id)
+        UserRole.objects.filter(user=self.admin_user, role__code="DEAN").update(role=dean)
+        active = self.dashboard()
+        self.assertEqual(active.context["faculty_account_review"]["total"], 1)
+        self.assertEqual(active.context["assignment_acceptance"]["campuses"][0]["total"], 1)
+        report_url = reverse("admin_portal:faculty_account_review")
+        self.assertContains(self.client.get(report_url), inside_account.email)
+        self.assertNotContains(self.client.get(report_url), unassigned.email)
+
+        Department.objects.filter(pk=self.department.pk).update(is_active=False)
+        for params in ({}, {"campus_scope": "authorized"}):
+            with self.subTest(mode=params):
+                response = self.dashboard(**params)
+                token = response.context["assignment_acceptance_token"]
+                self.assertEqual(response.context["faculty_account_review"]["total"], 0)
+                self.assertEqual([row["total"] for row in response.context["assignment_acceptance"]["campuses"]], [0])
+                self.assertEqual([row["total"] for row in self.poll(token, **params).json()["campuses"]], [0])
+                self.assertNotContains(self.poll(token, details=True, **params), pending.first_name)
+                self.assertNotContains(self.client.get(report_url, params), unassigned.email)
+
+        UserRole.objects.filter(user=self.admin_user, role=dean).update(campus=None, department=None)
+        unrestricted_dean = self.dashboard(campus_scope="authorized")
+        self.assertEqual(unrestricted_dean.context["assignment_acceptance"]["campuses"][0]["total"], 1)
+        self.assertContains(self.client.get(report_url, {"campus_scope": "authorized"}), unassigned.email)
+
+    def test_account_review_shares_login_protection_for_admin_grants_and_continuing_loads(self):
+        direct_admin = self.faculty("direct-admin-protected")
+        next_load = self.faculty("next-term-protected")
+        negative_only = self.faculty("deny-only-review")
+        revoked = self.faculty("revoked-grant-review")
+        retired = self.faculty("retired-load-review")
+        eligible = self.faculty("unassigned-review")
+        permission = Permission.objects.get(code="admin_portal.access")
+        for user, grant in ((direct_admin, "ALLOW"), (direct_admin, "DENY"), (negative_only, "DENY")):
+            UserPermission.objects.create(
+                user=user, permission=permission, grant_type=grant, tenant=self.tenant, campus=self.campus,
+            )
+        revoked_grant = UserPermission.objects.create(user=revoked, permission=permission, grant_type="ALLOW")
+        revoked_grant.delete()
+        next_term = Term.objects.create(
+            tenant=self.tenant, academic_year=self.academic_year, code="NEXT", name="Next term",
+            start_date=timezone.localdate() + timedelta(days=90),
+        )
+        continuing = self.outstanding_offering("OPEN-NEXT", term_id=next_term.pk, status=CourseOffering.Status.OPEN)
+        FacultyAssignment.objects.create(offering=continuing, faculty_user=next_load)
+        FacultyAssignment.objects.create(offering=continuing, faculty_user=retired, is_active=False)
+        closed = self.outstanding_offering("CLOSED-NEXT", term_id=next_term.pk, status=CourseOffering.Status.CLOSED)
+        FacultyAssignment.objects.create(offering=closed, faculty_user=retired)
+        historical_term = Term.objects.create(
+            tenant=self.tenant, academic_year=self.academic_year, code="RETIRED", name="Retired term",
+            end_date=timezone.localdate() - timedelta(days=365),
+        )
+        archived = self.outstanding_offering("ARCHIVED-LOAD", term_id=historical_term.pk, status=CourseOffering.Status.ARCHIVED)
+        FacultyAssignment.objects.create(offering=archived, faculty_user=retired)
+        protected = (direct_admin, next_load)
+        candidates = (negative_only, revoked, retired, eligible)
+        for user in protected + candidates:
+            self.assertEqual(bool(LoginAccessService.exception_reason(user, self.campus.pk, self.term.pk)), user in protected)
+        dashboard = self.dashboard()
+        self.assertEqual(dashboard.context["faculty_account_review"]["total"], len(candidates))
+        report = self.client.get(reverse("admin_portal:faculty_account_review"))
+        self.assertEqual({row["email"] for row in report.context["page_obj"]}, {user.email for user in candidates})
+        for user in protected:
+            user.refresh_from_db()
+            self.assertFalse(user.login_disabled)
+            self.assertNotContains(report, user.email)
+
+    def test_acceptance_summary_and_details_include_only_eligible_null_program_offerings(self):
+        campus, _, _ = self.multi_campus_cml()
+        unprogrammed = self.outstanding_offering("NO-PROGRAM", program_id=None)
+        pending = self.faculty("null-program-pending")
+        completed = self.faculty("null-program-accepted")
+        FacultyAssignment.objects.create(offering=unprogrammed, faculty_user=pending)
+        FacultyAssignment.objects.create(offering=unprogrammed, faculty_user=self.faculty_user)
+        FacultyAssignment.objects.create(
+            offering=unprogrammed, faculty_user=completed, response_status="ACCEPTED", accepted_at=timezone.now(),
+        )
+        inactive_program = Program.objects.create(
+            tenant=self.tenant, campus=self.campus, department=self.department,
+            code="RETIRED-PROGRAM", name="Retired program", is_active=False,
+        )
+        rotated_program = Program.objects.get(tenant=self.tenant, campus=campus)
+        for suffix, program in (("INACTIVE-PROGRAM", inactive_program), ("OTHER-CAMPUS-PROGRAM", rotated_program)):
+            assignment = self.outstanding_offering(suffix, program_id=program.pk)
+            FacultyAssignment.objects.create(offering=assignment, faculty_user=self.faculty(suffix))
+        # A malformed foreign-tenant record carrying this term must still be outside the report.
+        foreign_tenant = Tenant.objects.create(code="ACCEPTANCE-FOREIGN", name="Foreign")
+        foreign_campus = Campus.objects.create(tenant=foreign_tenant, code="FOREIGN", name="Foreign campus")
+        foreign_offering = self.clone_offering(tenant_id=foreign_tenant.pk, campus_id=foreign_campus.pk, program_id=None)
+        FacultyAssignment.objects.create(offering=foreign_offering, faculty_user=pending)
+
+        params = {"campus_scope": "authorized"}
+        dashboard = self.dashboard(**params)
+        token = dashboard.context["assignment_acceptance_token"]
+        expected = [(self.campus.pk, 1, 3), (campus.pk, 1, 1)]
+        self.assertEqual(
+            [(row["id"], row["complete"], row["total"]) for row in dashboard.context["assignment_acceptance"]["campuses"]],
+            expected,
+        )
+        refreshed = self.poll(token, **params)
+        self.assertEqual([(row["id"], row["complete"], row["total"]) for row in refreshed.json()["campuses"]], expected)
+        drawer = self.poll(token, details=True, **params)
+        self.assertEqual(
+            {row["faculty_user_id"]: (row["accepted"], row["outstanding"]) for row in drawer.context["page_obj"]},
+            {pending.pk: (0, 1), self.faculty_user.pk: (1, 1)},
+        )
+        request = dashboard.wsgi_request
+        self.assertFalse(AdminScopeService.scoped_faculty_assignments(request).filter(offering=unprogrammed).exists())
+
+    def test_acceptance_metrics_and_drawer_agree_without_expiring_assignments(self):
+        partial = self.faculty("Partially accepted faculty")
+        closed = self.outstanding_offering("CLOSED", status=CourseOffering.Status.CLOSED)
+        archived = self.outstanding_offering("ARCHIVED", status=CourseOffering.Status.ARCHIVED)
+        accepted = FacultyAssignment.ResponseStatus.ACCEPTED
+        FacultyAssignment.objects.create(
+            offering=self.offering, faculty_user=partial, accepted_at=timezone.now(),
+            accepted_by=self.admin_user, response_status=accepted,
+        )
+        pending = FacultyAssignment.objects.create(
+            offering=closed, faculty_user=partial, response_due_at=timezone.now() - timedelta(days=1),
+        )
+        FacultyAssignment.objects.create(offering=archived, faculty_user=self.faculty("Archived only"))
+        FacultyAssignment.objects.create(
+            offering=closed, faculty_user=self.faculty("Former active load"), is_active=False,
+        )
+        malformed = self.faculty("Missing acceptance timestamp")
+        FacultyAssignment.objects.create(offering=closed, faculty_user=malformed, response_status=accepted)
+        for status in (FacultyAssignment.ResponseStatus.EXPIRED, FacultyAssignment.ResponseStatus.DECLINED,
+                       FacultyAssignment.ResponseStatus.CLARIFICATION_REQUESTED):
+            FacultyAssignment.objects.create(offering=closed, faculty_user=self.faculty(status), response_status=status)
+        response = self.dashboard()
+        self.assertNotContains(response, partial.first_name)
+        summary = response.context["assignment_acceptance"]
+        self.assertEqual((summary["campuses"][0]["complete"], summary["campuses"][0]["total"]), (1, 6))
+        token = response.context["assignment_acceptance_token"]
+        poll = self.poll(token)
+        self.assertEqual(poll.status_code, 200)
+        self.assertEqual(poll.json()["campuses"], summary["campuses"])
+        self.assertIn("no-store", poll.headers["Cache-Control"])
+        self.assertIn("PST", poll.json()["checked_at"])
+        detail = self.poll(token, details=True)
+        self.assertEqual(detail.status_code, 200)
+        rows = list(detail.context["page_obj"])
+        self.assertEqual(len(rows), 5)
+        row = next(row for row in rows if row["faculty_user_id"] == partial.pk)
+        self.assertEqual((row["accepted"], row["outstanding"]), (1, 1))
+        pending.refresh_from_db()
+        self.assertEqual(pending.response_status, FacultyAssignment.ResponseStatus.PENDING)
+
+    def test_same_faculty_is_assessed_independently_at_each_authorized_campus(self):
+        campus, _, other = self.multi_campus_cml()
+        UserRole.objects.create(user=self.faculty_user, role=Role.objects.get(code="FACULTY"),
+                                tenant=self.tenant, campus=campus)
+        FacultyAssignment.objects.create(offering=other.offering, faculty_user=self.faculty_user)
+        response = self.dashboard(campus_scope="authorized")
+        summary = response.context["assignment_acceptance"]
+        self.assertEqual([(row["code"], row["complete"], row["total"]) for row in summary["campuses"]],
+                         [(self.campus.code, 1, 1), (campus.code, 1, 2)])
+        details = self.poll(response.context["assignment_acceptance_token"], details=True, campus_scope="authorized")
+        self.assertEqual([(row["campus_code"], row["faculty_user_id"]) for row in details.context["page_obj"]],
+                         [(campus.code, self.faculty_user.id)])
+
+    @override_settings(SESSION_SAVE_EVERY_REQUEST=True)
+    def test_poll_direct_deny_scope_change_and_idle_deadline(self):
+        campus, _, _ = self.multi_campus_cml()
+        response = self.dashboard(campus_scope="authorized")
+        token = response.context["assignment_acceptance_token"]
+        session_key = self.client.session.session_key
+        deadline = Session.objects.get(session_key=session_key).expire_date
+        response = self.poll(token, campus_scope="authorized")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Session.objects.get(session_key=session_key).expire_date, deadline)
+        self.assertFalse(response.cookies)
+        self.assertEqual(self.poll(token, campus_scope="authorized", scope_campus_id=campus.pk).status_code, 409)
+        self.assertEqual(self.client.session[ScopeService.SESSION_CAMPUS_KEY], self.campus.pk)
+        UserPermission.objects.create(
+            user=self.admin_user, permission=Permission.objects.get(code="faculty_assignments.read"),
+            tenant=self.tenant, campus=campus, grant_type="DENY",
+        )
+        self.assertEqual(self.poll(token, campus_scope="authorized", details=True).status_code, 409)
+        filtered = self.dashboard(campus_scope="authorized")
+        self.assertEqual([row["id"] for row in filtered.context["assignment_acceptance"]["campuses"]], [self.campus.pk])
+        token = filtered.context["assignment_acceptance_token"]
+        DashboardQueueTests.deny(self, "faculty_assignments.read")
+        self.assertEqual(self.poll(token, campus_scope="authorized").status_code, 403)
+        self.assertEqual(self.client.get(reverse("admin_portal:faculty_account_review")).status_code, 403)
+
+    def test_disabled_and_missing_configuration_states(self):
+        AcademicGovernanceService.set_active_scope(tenant_id=self.tenant.pk, academic_year=None, term=None)
+        response = self.dashboard()
+        self.assertFalse(response.context["faculty_account_review"]["configured"])
+        self.assertFalse(response.context["assignment_acceptance"]["configured"])
+        for key in self.flags:
+            SystemSettingService.set(key, False, tenant_id=self.tenant.pk, value_type="BOOL")
+        response = self.dashboard()
+        self.assertNotContains(response, "FACULTY ACCOUNTS THAT SHOULD BE DISABLED")
+        self.assertNotContains(response, 'id="assignment-acceptance"')
+        self.assertEqual(self.poll("invalid").status_code, 403)
+
+    def test_report_query_count_is_bounded_as_faculty_rows_grow(self):
+        token = self.dashboard().context["assignment_acceptance_token"]
+        report = reverse("admin_portal:faculty_account_review")
+        def measure():
+            with CaptureQueriesContext(connection) as queries:
+                response = self.poll(token, details=True)
+                self.assertEqual(response.status_code, 200)
+            with CaptureQueriesContext(connection) as account_queries:
+                self.assertEqual(self.client.get(report).status_code, 200)
+            with CaptureQueriesContext(connection) as summary_queries:
+                self.assertEqual(self.poll(token).status_code, 200)
+            return len(queries), len(account_queries), len(summary_queries)
+        FacultyAssignment.objects.create(offering=self.offering, faculty_user=self.faculty("first-outstanding"))
+        self.faculty("first-review")
+        before = measure()
+        for index in range(28):
+            FacultyAssignment.objects.create(offering=self.offering, faculty_user=self.faculty(f"outstanding-{index}"))
+            self.faculty(f"review-{index}")
+        after = measure()
+        self.assertEqual(after, before)
+        if os.environ.get("TMP_ADMIN_REMEDIATION_EVIDENCE"):
+            print(f"REPORT_SQL (drawer, account report, acceptance summary) before={before} after={after}")

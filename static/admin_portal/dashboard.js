@@ -5,15 +5,22 @@
   const pollers = [];
   const readScope = () => { try { return localStorage.getItem(scopeKey); } catch (_) { return null; } };
   const initialScope = readScope();
-  function poll(card, content, status, apply) {
+  function poll(card, content, status, apply, {
+    period = interval, retainOnFailure = false, onInvalidate = () => {},
+    updatedText = 'Updated. Next check in 10 minutes.'
+  } = {}) {
     let timer, controller, stopped = false, generation = 0, resume = false;
     function schedule() {
       clearTimeout(timer);
-      if (!stopped && !document.hidden) timer = setTimeout(refresh, interval);
+      if (!stopped && !document.hidden) timer = setTimeout(refresh, period);
     }
     function clear(message) {
       content.replaceChildren();
       status.textContent = message;
+    }
+    function unavailable() {
+      if (retainOnFailure) status.textContent = 'Unable to refresh. Displayed counts may be stale.';
+      else clear('Unable to verify current requests. Reload to check your connection and sign-in.');
     }
     function invalidate(message) {
       stopped = true;
@@ -21,21 +28,22 @@
       clearTimeout(timer);
       controller?.abort();
       clear(message);
+      onInvalidate();
     }
     async function refresh() {
       if (stopped || document.hidden || controller) return;
       if (initialScope !== readScope()) { invalidate('Scope changed. Reload the dashboard to continue.'); return; }
       const current = controller = new AbortController(), version = generation;
       let expired = false;
-      const timeout = setTimeout(() => { expired = true; current.abort(); clear('Unable to verify current requests. Reload to check your connection and sign-in.'); }, 20000);
+      const timeout = setTimeout(() => { expired = true; current.abort(); unavailable(); }, 20000);
       try {
         const response = await fetch(card.dataset.refreshUrl, {
-          credentials: 'same-origin', redirect: 'error', signal: current.signal,
+          credentials: 'same-origin', redirect: retainOnFailure ? 'manual' : 'error', signal: current.signal,
           headers: {'X-Requested-With': 'XMLHttpRequest'}, cache: 'no-store'
         });
         if (stopped || expired || document.hidden || version !== generation) return;
         if (initialScope !== readScope()) { invalidate('Scope changed. Reload the dashboard to continue.'); return; }
-        if ([401, 403, 409].includes(response.status)) {
+        if ([401, 403, 409].includes(response.status) || response.type === 'opaqueredirect') {
           invalidate('Access or academic scope changed. Reload the dashboard to continue.'); return;
         }
         if (!response.ok) throw new Error('Unavailable');
@@ -43,9 +51,9 @@
           if (initialScope !== readScope()) invalidate('Scope changed. Reload the dashboard to continue.');
           return !stopped && !expired && !document.hidden && version === generation;
         });
-        if (!stopped && !expired && !document.hidden && version === generation) status.textContent = 'Updated. Next check in 10 minutes.';
+        if (!stopped && !expired && !document.hidden && version === generation) status.textContent = updatedText;
       } catch (_) {
-        if (!document.hidden && !stopped && version === generation) clear('Unable to verify current requests. Reload to check your connection and sign-in.');
+        if (!document.hidden && !stopped && version === generation) unavailable();
       } finally {
         clearTimeout(timeout);
         if (controller === current) controller = null;
@@ -53,19 +61,21 @@
         else schedule();
       }
     }
-    pollers.push({invalidate, visibility() {
+    const poller = {invalidate, visibility() {
       clearTimeout(timer);
       generation++;
       if (document.hidden) controller?.abort();
       else {
         // A hidden tab may have missed a scope/permission change. Verify before
         // exposing its previous counts/actions, including when storage is blocked.
-        clear('Verifying current access and scope…');
+        if (!retainOnFailure) clear('Verifying current access and scope…');
         if (!controller) refresh();
         else { resume = true; controller.abort(); }
       }
-    }});
+    }};
+    pollers.push(poller);
     schedule();
+    return poller;
   }
   const reopen = document.querySelector('#dashboard-reopen');
   if (reopen) poll(reopen, reopen.querySelector('[data-reopen-content]'), reopen.querySelector('[data-reopen-status]'), async (response, valid) => {
@@ -94,6 +104,94 @@
     }
   });
   const queueSections = queues ? [...queues.querySelectorAll('[data-queue]')].map(section => [section.dataset.queue, section]) : [];
+  const acceptance = document.querySelector('#assignment-acceptance');
+  if (acceptance) {
+    const counts = acceptance.querySelector('[data-acceptance-counts]');
+    const checked = acceptance.querySelector('[data-acceptance-checked]');
+    const drawer = document.querySelector('#assignment-acceptance-drawer');
+    const details = drawer.querySelector('[data-acceptance-details]');
+    let detailRequest;
+    function clearDetails() {
+      detailRequest?.abort();
+      detailRequest = undefined;
+      details.replaceChildren();
+    }
+    function closeDetails() {
+      clearDetails();
+      bootstrap.Offcanvas.getInstance(drawer)?.hide();
+    }
+    const acceptancePoll = poll(
+      acceptance, acceptance.querySelector('[data-acceptance-content]'),
+      acceptance.querySelector('[data-acceptance-status]'),
+      async (response, valid) => {
+        if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('Unavailable');
+        const data = await response.json();
+        if (!valid()) return;
+        if (data.configured) {
+          const list = document.createElement('ul');
+          list.className = 'list-unstyled mb-2';
+          for (const campus of data.campuses) {
+            const row = document.createElement('li');
+            row.textContent = `${campus.code} — ${campus.complete}/${campus.total}`;
+            list.append(row);
+          }
+          counts.replaceChildren(list);
+        } else {
+          counts.textContent = 'Unavailable. Configure the active AY and term.';
+        }
+        checked.textContent = `Last checked ${data.checked_at}`;
+      },
+      {period: 300000, retainOnFailure: true, onInvalidate: closeDetails, updatedText: 'Updates every five minutes.'},
+    );
+    async function loadDetails(page = 1) {
+      clearDetails();
+      if (initialScope !== readScope()) {
+        acceptancePoll.invalidate('Scope changed. Reload the dashboard to continue.');
+        return;
+      }
+      const current = detailRequest = new AbortController();
+      const url = new URL(acceptance.dataset.detailsUrl, window.location.href);
+      url.searchParams.set('page', page);
+      details.textContent = 'Loading outstanding assignments…';
+      const timeout = setTimeout(() => current.abort(), 20000);
+      try {
+        const response = await fetch(url, {
+          credentials: 'same-origin', redirect: 'manual', signal: current.signal,
+          cache: 'no-store', headers: {'X-Requested-With': 'XMLHttpRequest'},
+        });
+        if (detailRequest !== current) return;
+        if ([401, 403, 409].includes(response.status) || response.type === 'opaqueredirect') {
+          acceptancePoll.invalidate('Access or academic scope changed. Reload the dashboard to continue.');
+          return;
+        }
+        if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) {
+          throw new Error('Details unavailable');
+        }
+        const html = await response.text();
+        if (detailRequest === current && initialScope === readScope()) {
+          details.innerHTML = html;
+          if (page !== 1) {
+            details.tabIndex = -1;
+            details.focus();
+          }
+        }
+      } catch (_) {
+        if (detailRequest === current) details.textContent = 'Details unavailable. Close and open View to retry.';
+      } finally {
+        clearTimeout(timeout);
+        if (detailRequest === current) detailRequest = undefined;
+      }
+    }
+    drawer.addEventListener('show.bs.offcanvas', () => loadDetails());
+    drawer.addEventListener('hide.bs.offcanvas', clearDetails);
+    details.addEventListener('click', event => {
+      const button = event.target.closest('[data-details-page]');
+      if (button) loadDetails(button.dataset.detailsPage);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) closeDetails();
+    });
+  }
   function invalidate() { pollers.forEach(p => p.invalidate('Access or academic scope changed. Reload the dashboard to continue.')); }
   document.addEventListener('visibilitychange', () => pollers.forEach(p => p.visibility()));
   window.addEventListener('focus', () => { if (!document.hidden) pollers.forEach(p => p.visibility()); });

@@ -1,0 +1,21 @@
+<div class="col-12">
+  {% if monitor_academic_error %}
+    <div class="alert alert-warning mb-0" role="status">{{ monitor_academic_error }}</div>
+  {% elif monitor_year and monitor_term %}
+    <span class="small text-muted">Viewing {{ monitor_year.code }} / {{ monitor_term.code }}</span>
+  {% endif %}
+</div>
+<div class="col-md-3">
+  <label for="monitor-year" class="form-label">Academic year</label>
+  <select id="monitor-year" class="form-select" name="academic_year_id">
+    <option value="">Configured academic year</option>
+    {% for year in academic_years %}<option value="{{ year.pk }}" {% if year.pk|stringformat:"s" == monitor_year_id %}selected{% endif %}>{{ year.code }}</option>{% endfor %}
+  </select>
+</div>
+<div class="col-md-3">
+  <label for="monitor-term" class="form-label">Term</label>
+  <select id="monitor-term" class="form-select" name="term_id">
+    <option value="">Configured term</option>
+    {% for term in terms %}<option value="{{ term.pk }}" {% if term.pk|stringformat:"s" == monitor_term_id %}selected{% endif %}>{{ term.academic_year.code }} / {{ term.code }}</option>{% endfor %}
+  </select>
+</div>

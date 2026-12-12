@@ -1,4 +1,11 @@
-from .dashboard import logged_in_users_view, reopen_card_view, queue_counts_view
+from .dashboard import (
+    assignment_acceptance_details_view,
+    assignment_acceptance_summary_view,
+    faculty_account_review_view,
+    logged_in_users_view,
+    queue_counts_view,
+    reopen_card_view,
+)
 from django.urls import path
 from .learning_insights_views import learning_performance_insights_view
 from .assessment_alignment_views import assessment_alignment_view
@@ -75,6 +82,7 @@ from .views import (
     enrollment_adjustments_view,
     class_list_change_request_list_view,
     class_list_change_request_review_view,
+    enrollment_filter_options_view,
     enrollment_list_view,
     enrollment_update_view,
     faculty_activity_monitor_view,
@@ -208,6 +216,9 @@ urlpatterns = [
     path("admin-portal/", admin_portal_root_view, name="root_slash"),
     path("api/v1/sis/periodic-grades/", sis_periodic_grades_api_view, name="sis_periodic_grades_api"),
     path("api/sis/periodic-grades/", sis_periodic_grades_api_view, name="sis_periodic_grades_api_alias"),
+    path("admin-portal/dashboard/faculty-account-review/", faculty_account_review_view, name="faculty_account_review"),
+    path("admin-portal/dashboard/assignment-acceptance/summary/", assignment_acceptance_summary_view, name="assignment_acceptance_summary"),
+    path("admin-portal/dashboard/assignment-acceptance/details/", assignment_acceptance_details_view, name="assignment_acceptance_details"),
     path("admin-portal/dashboard/", dashboard_view, name="dashboard"),
     path(
         "admin-portal/academic-data-reconciliation/",
@@ -510,6 +521,7 @@ urlpatterns = [
     path("admin-portal/students/create/", student_create_view, name="student_create"),
     path("admin-portal/students/<int:student_id>/edit/", student_update_view, name="student_update"),
     path("admin-portal/enrollment/", enrollment_list_view, name="enrollment_list"),
+    path("admin-portal/enrollment/filter-options/", enrollment_filter_options_view, name="enrollment_filter_options"),
     path("admin-portal/enrollment/class-list-change-requests/", class_list_change_request_list_view, name="class_list_change_request_list"),
     path(
         "admin-portal/enrollment/class-list-change-requests/<int:request_id>/review/",

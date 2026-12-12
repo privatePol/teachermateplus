@@ -138,7 +138,7 @@ class InactiveDepartmentVisibilityTests(TestCase):
 
     def test_inactive_department_records_are_hidden_from_course_and_offering_lists(self):
         course_response = self.client.get(reverse("admin_portal:course_list"))
-        offering_response = self.client.get(reverse("admin_portal:offering_list"))
+        offering_response = self.client.get(reverse("admin_portal:offering_list"), {"apply_filters": "1"})
 
         self.assertInactiveDepartmentHidden(course_response)
         self.assertInactiveDepartmentHidden(offering_response)

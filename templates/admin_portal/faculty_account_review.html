@@ -1,0 +1,31 @@
+{% extends "admin_portal/base.html" %}
+{% block admin_content %}
+<h2 class="h5">Faculty Accounts That Should Be Disabled</h2>
+<p>{{ reporting.scope_label }}{% if reporting.supervision_label %} &middot; {{ reporting.supervision_label }}{% endif %}</p>
+<p class="small">This report identifies active faculty accounts for IT/MIS review in the configured academic year and term.</p>
+<div class="d-flex gap-2 mb-3">
+  <a class="btn btn-sm btn-outline-secondary" href="{% url 'admin_portal:dashboard' %}{% if reporting.all_campuses %}?campus_scope=authorized{% endif %}">Back to Dashboard</a>
+  {% if reporting.all_campuses %}
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'admin_portal:faculty_account_review' %}">Selected Campus</a>
+  {% elif reporting.may_choose_all %}
+    <a class="btn btn-sm btn-outline-secondary" href="?campus_scope=authorized">All Authorized Campuses</a>
+  {% endif %}
+</div>
+{% if not configured %}
+  <p>Unavailable. Configure the active AY and term to review accounts.</p>
+{% elif page_obj.object_list %}
+  <div class="table-responsive">
+    <table class="table table-sm align-middle">
+      <thead><tr><th>Faculty Name</th><th>Email</th><th>Campus</th><th>Account Status</th><th>Current-Term Assignment Status</th><th>Review</th></tr></thead>
+      <tbody>
+        {% for row in page_obj %}
+        <tr><td>{{ row.name }}</td><td>{{ row.email }}</td><td>{{ row.campus_code }}</td><td>Active</td><td>No applicable assignment</td><td>IT/MIS review</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "admin_portal/shared/pagination.html" %}
+{% else %}
+  <p>No faculty accounts qualify for review in this scope.</p>
+{% endif %}
+{% endblock %}

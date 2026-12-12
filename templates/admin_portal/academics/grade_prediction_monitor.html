@@ -43,7 +43,8 @@
 <div class="card border-0 shadow-sm mb-3">
   <div class="card-body">
     <form class="row g-3 align-items-end">
-      <div class="col-lg-4">
+      {% include "admin_portal/academics/monitor_academic_filters.html" %}
+        <div class="col-lg-4">
         <label class="form-label">Search Faculty</label>
         <input class="form-control" name="faculty_q" value="{{ faculty_q }}" placeholder="Type faculty username, name, or email">
       </div>
@@ -85,7 +86,7 @@
       <div class="col-lg-4 d-flex gap-2">
         <button class="btn btn-primary flex-fill" type="submit">Filter</button>
         {% if selected_faculty and selected_offering and selected_period %}
-        <a class="btn btn-outline-success flex-fill" href="{% url 'admin_portal:grade_prediction_monitor' %}?faculty_user_id={{ selected_faculty.id }}&offering_id={{ selected_offering.id }}&period_id={{ selected_period.id }}&refresh=1">Refresh</a>
+        <a class="btn btn-outline-success flex-fill" href="{% url 'admin_portal:grade_prediction_monitor' %}?{{ monitor_scope_query }}&amp;faculty_user_id={{ selected_faculty.id }}&offering_id={{ selected_offering.id }}&period_id={{ selected_period.id }}&refresh=1">Refresh</a>
         {% endif %}
         <a class="btn btn-outline-dark flex-fill" href="{% url 'admin_portal:grade_prediction_monitor' %}">Reset</a>
       </div>
@@ -141,14 +142,8 @@
         <tbody>
           {% for row in rows %}
           <tr>
-            <td>{% if is_masked %}{{ row.student.student_no|slice:":2" }}**-***{% else %}{{ row.student.student_no }}{% endif %}</td>
-            <td>
-              {% if is_masked %}
-                {{ row.student.first_name|slice:":1" }}** {{ row.student.last_name|slice:":1" }}**
-              {% else %}
-                {{ row.student.last_name }}, {{ row.student.first_name }}
-              {% endif %}
-            </td>
+            <td>{{ row.display_student_no }}</td>
+            <td>{{ row.display_student_name }}</td>
             <td><strong>{{ row.current_projected_period_grade|default:"-" }}</strong></td>
             {% if show_best_case %}<td>{{ row.best_case_period_grade|default:"-" }}</td>{% endif %}
             {% if show_worst_case %}<td>{{ row.worst_case_period_grade|default:"-" }}</td>{% endif %}

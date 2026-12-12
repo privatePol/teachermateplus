@@ -3688,6 +3688,16 @@ class ConfigurableFeatureSettingForm(forms.Form):
         widget=forms.Textarea(attrs={"rows": 2}),
         help_text="Fallback recipient list used when a campus-specific branch email is not configured. Separate multiple emails with commas or new lines.",
     )
+    faculty_account_review_enabled = forms.BooleanField(
+        required=False,
+        label="Faculty account review on the dashboard",
+        help_text="Show the read-only current-term report to authorized personnel.",
+    )
+    faculty_assignment_acceptance_analytics_enabled = forms.BooleanField(
+        required=False,
+        label="Faculty assignment acceptance analytics on the dashboard",
+        help_text="Show authorized campus counts and outstanding faculty acceptance.",
+    )
     faculty_assignment_reminders_enabled = forms.BooleanField(
         required=False,
         label="Enable faculty assignment reminder notifications",

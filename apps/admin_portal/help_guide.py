@@ -230,7 +230,8 @@ ADMIN_HELP_SECTIONS = [
                     "Set the correct tenant and campus in the top bar.",
                     "Open Organization to verify the campus, department, and program records.",
                     "Open Academics and complete Academic Years, Terms, Courses, and Sections.",
-                    "Open Academics -> Course Offerings to create the scheduled class.",
+                    "Open Academics -> Course Offerings, choose a scope, and click Filter to load records. Search by course, section, schedule or faculty name.",
+                    "Use Add Offering to create the scheduled class.",
                     "Review the saved offering before proceeding to enrollment and faculty assignment.",
                 ],
                 "check_first": [
@@ -278,7 +279,7 @@ ADMIN_HELP_SECTIONS = [
                 ),
                 "steps": [
                     "Open Students -> Students and confirm that the student record exists.",
-                    "Open Enrollment -> Enrollment and link the student to the correct course offering.",
+                    "Open Enrollment -> Enrollment and click Filter to load records. Use Find for the section or offering, and Add Enrollment to link a student to the correct offering.",
                     "Open Academics -> Faculty Assignments and assign the correct faculty member.",
                     "Confirm that the assignment is active, then obtain faculty acceptance or authorized administrative confirmation.",
                 ],

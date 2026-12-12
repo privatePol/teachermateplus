@@ -7,6 +7,27 @@
   .admin-dashboard { display: grid; gap: .85rem; max-width: 1360px; margin: 0 auto; }
   .dashboard-summary, .dashboard-columns, .dashboard-column, .dashboard-queue-stack { display: grid; gap: .85rem; min-width: 0; }
   .dashboard-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dashboard-summary.has-account-review { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dashboard-summary .metric-label { overflow-wrap: anywhere; }
+  @media (max-width: 991.98px) {
+    .dashboard-summary.has-account-review { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  #assignment-acceptance-drawer {
+    --bs-offcanvas-width: min(100vw, 38rem);
+    --bs-offcanvas-color: #f6f8fc;
+    --bs-offcanvas-bg: #243043;
+  }
+  #assignment-acceptance-drawer table {
+    --bs-table-bg: transparent;
+    --bs-table-color: #f6f8fc;
+    --bs-table-border-color: #adb9c8;
+  }
+  @supports (backdrop-filter: blur(12px)) {
+    #assignment-acceptance-drawer { --bs-offcanvas-bg: rgba(27, 37, 53, .92); backdrop-filter: blur(12px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #assignment-acceptance-drawer { transition: none; }
+  }
   .dashboard-columns { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .dashboard-column { align-content: start; }
   .admin-dashboard * { min-width: 0; }
@@ -172,11 +193,11 @@
     </div>
   </div>
 
-  <div class="dashboard-summary" aria-label="Scope summary">
+  <div class="dashboard-summary{% if account_reporting %} has-account-review{% endif %}" aria-label="Scope summary">
       <div>
         <div class="metric-card">
           <div class="card-body">
-            <div class="metric-label">Tenants</div>
+            <div class="metric-label text-uppercase">Tenants</div>
             <p class="metric-value">{{ stats.tenants }}</p>
           </div>
         </div>
@@ -184,7 +205,7 @@
       <div>
         <div class="metric-card">
           <div class="card-body">
-            <div class="metric-label">Campus</div>
+            <div class="metric-label text-uppercase">Campus</div>
             <p class="metric-value">{{ stats.campuses }}</p>
           </div>
         </div>
@@ -192,11 +213,33 @@
       {% if has_users_read %}<div>
         <div class="metric-card">
           <div class="card-body">
-            <div class="metric-label">Users</div>
+            <div class="metric-label text-uppercase">Users</div>
             <p class="metric-value">{{ stats.users }}</p>
           </div>
         </div>
       </div>{% endif %}
+      {% if account_reporting %}
+      <div class="metric-card">
+        <div class="card-body">
+          <div class="metric-label text-uppercase">FACULTY ACCOUNTS THAT SHOULD BE DISABLED</div>
+          {% if faculty_account_review.configured %}
+            <p class="metric-value">{{ faculty_account_review.total }}</p>
+            <ul class="list-unstyled small mb-2">
+              {% for campus in faculty_account_review.campuses %}<li>{{ campus.code }} &mdash; {{ campus.count }}</li>{% endfor %}
+            </ul>
+          {% else %}
+            <p class="small mb-2">Unavailable. Configure the active AY and term.</p>
+          {% endif %}
+          <p class="small">{{ account_reporting.scope_label }}{% if account_reporting.supervision_label %} &middot; {{ account_reporting.supervision_label }}{% endif %}</p>
+          <a href="{% url 'admin_portal:faculty_account_review' %}{% if account_reporting.all_campuses %}?campus_scope=authorized{% endif %}">View Report</a>
+          {% if account_reporting.all_campuses %}
+            <a class="ms-2" href="{% url 'admin_portal:dashboard' %}">Selected Campus</a>
+          {% elif account_reporting.may_choose_all %}
+            <a class="ms-2" href="?campus_scope=authorized">All Authorized Campuses</a>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
   </div>
 
   <div class="dashboard-columns" aria-label="Dashboard details">
@@ -205,7 +248,7 @@
     <div class="section-card">
       <div class="section-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
         <div>
-          <h3 class="section-title">Active Academic Scope</h3>
+          <h3 class="section-title text-uppercase">Active Academic Scope</h3>
           <p class="section-subtitle">Reference for faculty active/archive class classification.</p>
         </div>
         {% if current_tenant_id %}
@@ -254,7 +297,7 @@
     <div class="dashboard-queue-stack" data-queue-content>
       {% if correction_queue %}
       <section class="section-card" data-queue="correction" aria-labelledby="correction-queue-title">
-        <div class="section-header dashboard-heading"><h3 class="section-title" id="correction-queue-title">Grade Correction Queue</h3><a data-queue-link class="admin-action-pill" href="{{ correction_queue.url }}" aria-label="View Grade Corrections" title="View Grade Corrections"><span aria-hidden="true">&#8594;</span><span>Grade Corrections</span></a></div>
+        <div class="section-header dashboard-heading"><h3 class="section-title text-uppercase" id="correction-queue-title">Grade Correction Queue</h3><a data-queue-link class="admin-action-pill" href="{{ correction_queue.url }}" aria-label="View Grade Corrections" title="View Grade Corrections"><span aria-hidden="true">&#8594;</span><span>Grade Corrections</span></a></div>
         <div class="p-3">
           <p class="metric-label">Pending Grade Corrections</p>
           <p class="metric-value" data-queue-count>{{ correction_queue.pending_count|default_if_none:"Unavailable" }}{% if correction_queue.configured %} <span class="small">pending</span>{% endif %}</p>
@@ -265,7 +308,7 @@
       {% endif %}
       {% if cml_queue %}
       <section class="section-card" data-queue="cml" aria-labelledby="cml-queue-title">
-        <div class="section-header dashboard-heading"><h3 class="section-title" id="cml-queue-title">CML Change Request</h3><a data-queue-link class="admin-action-pill" href="{{ cml_queue.url }}" aria-label="View CML Requests" title="View CML Requests"><span aria-hidden="true">&#8594;</span><span>CML Requests</span></a></div>
+        <div class="section-header dashboard-heading"><h3 class="section-title text-uppercase" id="cml-queue-title">CML Change Request</h3><a data-queue-link class="admin-action-pill" href="{{ cml_queue.url }}" aria-label="View CML Requests" title="View CML Requests"><span aria-hidden="true">&#8594;</span><span>CML Requests</span></a></div>
         <div class="p-3">
           <p class="metric-value" data-queue-count>{{ cml_queue.pending_count|default_if_none:"Unavailable" }}{% if cml_queue.configured %} <span class="small">pending</span>{% endif %}</p>
           <p class="small text-muted mt-2" data-queue-config {% if cml_queue.configured %}hidden{% endif %}>Configure the active AY / term to view this queue.</p>
@@ -288,7 +331,7 @@
     <div class="dashboard-column" aria-label="People, workflow and operations">
   {% if has_users_read %}
   <div class="dashboard-section section-card dashboard-users">
-    <div class="section-header dashboard-heading"><h3 class="section-title">Currently Logged-in Users</h3><a class="admin-action-pill" href="{% url 'admin_portal:dashboard_logged_in_users' %}" aria-label="View Logged-in Users" title="View Logged-in Users"><span aria-hidden="true">&#8594;</span><span>Users</span></a></div>
+    <div class="section-header dashboard-heading"><h3 class="section-title text-uppercase">Currently Logged-in Users</h3><a class="admin-action-pill" href="{% url 'admin_portal:dashboard_logged_in_users' %}" aria-label="View Logged-in Users" title="View Logged-in Users"><span aria-hidden="true">&#8594;</span><span>Users</span></a></div>
     <div class="p-3">
     <p class="metric-value mb-2">{{ active_user_count }}</p>
     <p class="small text-muted">Distinct active users with live registered sessions in your scope.</p>
@@ -297,7 +340,7 @@
   </div>
   {% endif %}
         <div class="section-card dashboard-guidance dashboard-workflow">
-          <div class="section-header dashboard-heading"><h3 class="section-title">Important Workflow</h3>
+          <div class="section-header dashboard-heading"><h3 class="section-title text-uppercase">Important Workflow</h3>
           <div class="dashboard-actions">
             <a class="admin-action-pill" href="{% url 'admin_portal:guide' %}#assignment-acceptance" aria-label="Open Guide" title="Open Guide"><span aria-hidden="true">&#8594;</span><span>Guide</span></a>
             {% if has_faculty_assignments_read %}
@@ -308,10 +351,39 @@
           <div class="p-3">
           <h4>Assigned Loads Must Be Confirmed First</h4>
           <p>New teaching loads remain pending until the faculty accepts them or an authorized administrator confirms them. Faculty may also request clarification or decline. Pending and expired loads should be monitored before grading starts.</p>
+          {% if acceptance_reporting %}
+          <section id="assignment-acceptance" class="border-top mt-3 pt-3"
+            data-refresh-url="{% url 'admin_portal:assignment_acceptance_summary' %}?scope_token={{ assignment_acceptance_token|urlencode }}{% if acceptance_reporting.all_campuses %}&amp;campus_scope=authorized{% endif %}"
+            data-details-url="{% url 'admin_portal:assignment_acceptance_details' %}?scope_token={{ assignment_acceptance_token|urlencode }}{% if acceptance_reporting.all_campuses %}&amp;campus_scope=authorized{% endif %}">
+            <h4 class="text-uppercase">Faculty Assignment Acceptance</h4>
+            <p class="small">{{ acceptance_reporting.scope_label }}{% if acceptance_reporting.supervision_label %} &middot; {{ acceptance_reporting.supervision_label }}{% endif %}</p>
+            <div data-acceptance-content>
+              <div data-acceptance-counts>
+                {% if assignment_acceptance.configured %}
+                  <ul class="list-unstyled mb-2">
+                    {% for campus in assignment_acceptance.campuses %}
+                      <li>{{ campus.code }} &mdash; {{ campus.complete }}/{{ campus.total }}</li>
+                    {% endfor %}
+                  </ul>
+                {% else %}
+                  <p>Unavailable. Configure the active AY and term.</p>
+                {% endif %}
+              </div>
+              <time class="small d-block" data-acceptance-checked>Last checked {{ assignment_acceptance.checked_at }}</time>
+              <a href="#assignment-acceptance-drawer" data-bs-toggle="offcanvas" aria-controls="assignment-acceptance-drawer">View</a>
+            </div>
+            <p class="small mb-1" data-acceptance-status role="status"></p>
+            {% if acceptance_reporting.all_campuses %}
+              <a href="{% url 'admin_portal:dashboard' %}#assignment-acceptance">Selected Campus</a>
+            {% elif acceptance_reporting.may_choose_all %}
+              <a href="?campus_scope=authorized#assignment-acceptance">All Authorized Campuses</a>
+            {% endif %}
+          </section>
+          {% endif %}
           </div>
         </div>
         <div class="section-card dashboard-guidance dashboard-reminder">
-          <div class="section-header dashboard-heading"><h3 class="section-title">Operations Reminder</h3>
+          <div class="section-header dashboard-heading"><h3 class="section-title text-uppercase">Operations Reminder</h3>
           <div class="dashboard-actions">
             {% if has_system_settings_update %}
             <a class="admin-action-pill" href="{% url 'admin_portal:configurable_features_settings' %}" aria-label="Open Configuration Management" title="Open Configuration Management"><span aria-hidden="true">&#8594;</span><span>Configuration</span></a>
@@ -329,7 +401,7 @@
     <div class="section-card">
       <div class="section-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
         <div>
-          <h3 class="section-title">Automatic Period Lock Monitor</h3>
+          <h3 class="section-title text-uppercase">Automatic Period Lock Monitor</h3>
           <p class="section-subtitle">Deadline-driven lock status tracked per scope.</p>
         </div>
         <div class="d-flex align-items-center gap-2">
@@ -439,5 +511,14 @@
 
 {% block extra_js %}
 {{ block.super }}
+{% if acceptance_reporting %}
+<div class="offcanvas offcanvas-end" tabindex="-1" id="assignment-acceptance-drawer" aria-labelledby="assignment-acceptance-title">
+  <div class="offcanvas-header">
+    <h2 class="offcanvas-title h5" id="assignment-acceptance-title">Outstanding Faculty Assignment Acceptance</h2>
+    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+  </div>
+  <div class="offcanvas-body" data-acceptance-details aria-live="polite"></div>
+</div>
+{% endif %}
 <script src="{% static 'admin_portal/dashboard.js' %}" defer></script>
 {% endblock %}

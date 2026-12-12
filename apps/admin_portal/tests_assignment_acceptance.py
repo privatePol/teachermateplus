@@ -1193,6 +1193,8 @@ class AdminFacultyAssignmentAcceptanceViewTests(TestCase):
                 "correction_registrar_auto_email_enabled": "",
                 "correction_registrar_default_recipients": "",
                 "faculty_assignment_reminders_enabled": "on",
+                "faculty_account_review_enabled": "on",
+                "faculty_assignment_acceptance_analytics_enabled": "on",
                 "faculty_assignment_auto_expire_enabled": "on",
                 "faculty_assignment_primary_default_enabled": "",
                 "faculty_reminder_center_enabled": "",
@@ -1226,6 +1228,8 @@ class AdminFacultyAssignmentAcceptanceViewTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 302, response.context["form"].errors if response.context else "")
+        self.assertTrue(FeatureSettingsService.is_faculty_account_review_enabled(tenant_id=self.tenant.pk))
+        self.assertTrue(FeatureSettingsService.is_faculty_assignment_acceptance_analytics_enabled(tenant_id=self.tenant.pk))
         self.assertTrue(
             FeatureSettingsService.is_faculty_assignment_reminders_enabled(tenant_id=self.tenant.id)
         )

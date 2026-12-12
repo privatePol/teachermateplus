@@ -213,6 +213,20 @@ class LoginAccessService:
             return target.pk
 
     @staticmethod
+    def direct_admin_grants(user_id):
+        # A stored active ALLOW remains an account-level obligation under the login policy.
+        return UserPermission.objects.filter(
+            user_id=user_id, grant_type=UserPermission.GrantType.ALLOW,
+            permission__is_active=True, permission__code="admin_portal.access",
+        )
+
+    @staticmethod
+    def continuing_assignments(user_id):
+        return FacultyAssignment.objects.filter(
+            faculty_user_id=user_id, is_active=True, offering__is_active=True, offering__status="OPEN",
+        )
+
+    @staticmethod
     def exception_reason(user, campus_id, term_id):
         # Conservative: active/open loading remains continuing until operations
         # closes/unassigns it, even when calendar dates have elapsed.
@@ -220,11 +234,9 @@ class LoginAccessService:
             return "Administrative account; MIS review required."
         if UserRole.objects.filter(user=user, is_active=True, role__is_active=True).exclude(role__code="FACULTY").exists():
             return "Another active role; MIS review required."
-        if UserPermission.objects.filter(user=user, grant_type="ALLOW", permission__is_active=True, permission__code="admin_portal.access").exists():
+        if LoginAccessService.direct_admin_grants(user.pk).exists():
             return "Administrative access grant; MIS review required."
-        continuing = FacultyAssignment.objects.filter(
-            faculty_user=user, is_active=True, offering__is_active=True, offering__status="OPEN",
-        )
+        continuing = LoginAccessService.continuing_assignments(user.pk)
         if continuing.exclude(offering__campus_id=campus_id).exists():
             return "Continuing active assignment in another campus; MIS review required."
         # The cleared campus/term is the only cycle covered by this PDF.

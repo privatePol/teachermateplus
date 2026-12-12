@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.academics.services import AcademicGovernanceService
 from apps.academics.models import AcademicYear, Course, CourseOffering, FacultyAssignment, Section, Term
 from apps.enrollment.models import Enrollment
 from apps.rbac.models import Permission, Role, RolePermission, UserRole
@@ -149,6 +150,60 @@ class OfferingListEnhancementTests(TestCase):
         self.assertIsNotNone(row_match)
         return row_match.group(0)
 
+    def filtered_offerings(self, url, params=None):
+        return self.client.get(url, {"apply_filters": "1", **(params or {})})
+
+    def test_initial_and_reset_do_not_query_offering_results(self):
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.id, academic_year=self.academic_year, term=self.term,
+        )
+        url = reverse("admin_portal:offering_list")
+        for params in ({}, {"active_page": "2"}):
+            with CaptureQueriesContext(connection) as queries:
+                response = self.client.get(url, params)
+            self.assertContains(response, "Select your filters and click Filter to display records.")
+            self.assertContains(response, "Print Unassigned Course Offerings")
+            self.assertNotIn("active_page_obj", response.context)
+            self.assertEqual(response.context["term_id"], str(self.term.pk))
+            self.assertFalse(any(
+                any(table in row["sql"] for table in ('"course_offerings"', '"enrollments"', '"faculty_assignments"'))
+                for row in queries
+            ))
+        self.assertEqual(self.filtered_offerings(url).context["active_page_obj"].paginator.count, 2)
+        empty = self.filtered_offerings(url, {"q": "NO-SUCH-OFFERING"})
+        self.assertContains(empty, "No active offerings found.")
+        self.assertContains(empty, "Inactive Course Offerings")
+        self.assertNotContains(empty, "Select your filters and click Filter to display records.")
+
+    def test_faculty_full_name_search_respects_display_scope_without_duplicates(self):
+        for suffix in ("matched-one", "matched-two"):
+            faculty = self.make_user(suffix, "Ana", "Reyes")
+            faculty.middle_name = "Santos"
+            faculty.save(update_fields=["middle_name"])
+            FacultyAssignment.objects.create(offering=self.offering, faculty_user=faculty)
+        hidden_campus = Campus.objects.create(tenant=self.tenant, code="OTHER", name="Other Campus")
+        hidden = self.make_user("hidden-match", "Hidden", "Assignment")
+        FacultyAssignment.objects.create(
+            offering=self.other_offering, campus=hidden_campus, faculty_user=hidden,
+        )
+        url = reverse("admin_portal:offering_list")
+        for query in ("Ana Santos Reyes", "Santos", "Reyes"):
+            response = self.filtered_offerings(url, {"q": query})
+            self.assertEqual([row.pk for row in response.context["active_page_obj"]], [self.offering.pk])
+        self.assertEqual(self.filtered_offerings(url, {"q": "Hidden Assignment"}).context["active_page_obj"].paginator.count, 0)
+        self.assertNotContains(self.filtered_offerings(url), "Hidden Assignment")
+
+    def test_offering_terms_are_year_qualified_and_mismatched_pair_is_rejected(self):
+        old_year = AcademicYear.objects.create(
+            tenant=self.tenant, code="OLD", name="Old AY", start_date=date(2025, 6, 1), end_date=date(2026, 5, 31),
+        )
+        old_term = Term.objects.create(tenant=self.tenant, academic_year=old_year, code=self.term.code, name="Old Term")
+        url = reverse("admin_portal:offering_list")
+        self.assertContains(self.filtered_offerings(url), f"{old_year.code} / {old_term.code}")
+        response = self.filtered_offerings(url, {"academic_year_id": self.academic_year.id, "term_id": old_term.pk})
+        self.assertContains(response, "Select a term within the authorized academic year.")
+        self.assertNotIn("active_page_obj", response.context)
+
     def test_enrolled_count_uses_only_active_enrollments_for_the_exact_offering(self):
         Enrollment.objects.create(
             tenant=self.tenant, campus=self.campus, academic_year=self.academic_year, term=self.term,
@@ -169,7 +224,7 @@ class OfferingListEnhancementTests(TestCase):
             student=self.make_student("OTHER"), course_offering=self.other_offering, enrollment_status=Enrollment.Status.ACTIVE,
         )
 
-        response = self.client.get(reverse("admin_portal:offering_list"))
+        response = self.filtered_offerings(reverse("admin_portal:offering_list"))
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.offering_row(response, self.offering).enrolled_count, 1)
@@ -198,7 +253,7 @@ class OfferingListEnhancementTests(TestCase):
             tenant=self.tenant, campus=self.campus, offering=self.other_offering, faculty_user=other_faculty,
         )
 
-        response = self.client.get(reverse("admin_portal:offering_list"))
+        response = self.filtered_offerings(reverse("admin_portal:offering_list"))
         content = response.content.decode()
         assignment_names = [
             assignment.faculty_user.full_name
@@ -248,7 +303,7 @@ class OfferingListEnhancementTests(TestCase):
         self.add_active_faculty_assignment(inactive_assigned, "INACTIVE-LIST")
         url = reverse("admin_portal:offering_list")
 
-        unfiltered_response = self.client.get(url)
+        unfiltered_response = self.filtered_offerings(url)
         self.assertEqual(unfiltered_response.status_code, 200)
         self.assertSetEqual(
             {row.id for row in unfiltered_response.context["active_page_obj"].object_list},
@@ -264,7 +319,7 @@ class OfferingListEnhancementTests(TestCase):
             {inactive_unassigned.id, inactive_assigned.id},
         )
 
-        response = self.client.get(url, {"unassigned": "1"})
+        response = self.filtered_offerings(url, {"unassigned": "1"})
 
         self.assertEqual(response.status_code, 200)
         self.assertSetEqual(
@@ -284,7 +339,7 @@ class OfferingListEnhancementTests(TestCase):
         self.add_active_faculty_assignment(assigned_offering, "DISPLAY")
         self.add_active_enrollments(self.other_offering, 1, "ENROLLED-UNASSIGNED")
 
-        response = self.client.get(reverse("admin_portal:offering_list"))
+        response = self.filtered_offerings(reverse("admin_portal:offering_list"))
 
         zero_enrollment_html = self.offering_html(response, self.offering)
         enrolled_html = self.offering_html(response, self.other_offering)
@@ -297,7 +352,7 @@ class OfferingListEnhancementTests(TestCase):
         self.assertNotIn("Unassigned", assigned_html)
         self.assertNotIn('<span class="text-muted">---</span>', assigned_html)
 
-        unassigned_response = self.client.get(reverse("admin_portal:offering_list"), {"unassigned": "1"})
+        unassigned_response = self.filtered_offerings(reverse("admin_portal:offering_list"), {"unassigned": "1"})
         unassigned_ids = {row.id for row in unassigned_response.context["page_obj"].object_list}
         self.assertSetEqual(unassigned_ids, {self.offering.id, self.other_offering.id})
 
@@ -311,12 +366,12 @@ class OfferingListEnhancementTests(TestCase):
         )
         self.client.force_login(denied_user)
 
-        response = self.client.get(reverse("admin_portal:offering_list"))
+        response = self.filtered_offerings(reverse("admin_portal:offering_list"))
 
         self.assertEqual(response.status_code, 403)
 
     def test_existing_search_and_scope_filters_keep_the_enhancement(self):
-        response = self.client.get(
+        response = self.filtered_offerings(
             reverse("admin_portal:offering_list"),
             {
                 "q": "SEC-1",
@@ -463,7 +518,7 @@ class OfferingListEnhancementTests(TestCase):
         )
         self.add_active_enrollments(other_term_offering, 6, "OTHER-TERM")
 
-        response = self.client.get(reverse("admin_portal:offering_list"))
+        response = self.filtered_offerings(reverse("admin_portal:offering_list"))
 
         self.assertEqual(response.status_code, 200)
         visible_rows = {
@@ -480,7 +535,7 @@ class OfferingListEnhancementTests(TestCase):
         self.assertNotEqual(self.offering.id, other_year_offering.id)
         self.assertNotEqual(self.offering.id, other_term_offering.id)
 
-        unassigned_response = self.client.get(reverse("admin_portal:offering_list"), {"unassigned": "1"})
+        unassigned_response = self.filtered_offerings(reverse("admin_portal:offering_list"), {"unassigned": "1"})
         unassigned_row_ids = {
             row.id for row in unassigned_response.context["active_page_obj"].object_list
         }
@@ -500,9 +555,9 @@ class OfferingListEnhancementTests(TestCase):
             self.add_active_faculty_assignment(offering, f"BASE-{index}-PRIMARY", is_primary=True)
             self.add_active_faculty_assignment(offering, f"BASE-{index}-SECONDARY")
         url = reverse("admin_portal:offering_list")
-        self.client.get(url)
+        self.filtered_offerings(url)
         with CaptureQueriesContext(connection) as base_queries:
-            response = self.client.get(url)
+            response = self.filtered_offerings(url)
         self.assertEqual(response.status_code, 200)
 
         for index in range(3):
@@ -514,7 +569,7 @@ class OfferingListEnhancementTests(TestCase):
             self.add_active_faculty_assignment(offering, f"MORE-{index}-PRIMARY", is_primary=True)
             self.add_active_faculty_assignment(offering, f"MORE-{index}-SECONDARY")
         with CaptureQueriesContext(connection) as expanded_queries:
-            response = self.client.get(url)
+            response = self.filtered_offerings(url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Faculty MORE-0-PRIMARY")
         self.assertContains(response, "Faculty MORE-0-SECONDARY")
@@ -544,16 +599,16 @@ class OfferingListEnhancementTests(TestCase):
             self.add_active_enrollments(offering, 1, f"UNASSIGNED-BASE-{index}")
         url = reverse("admin_portal:offering_list")
         params = {"unassigned": "1"}
-        self.client.get(url, params)
+        self.filtered_offerings(url, params)
         with CaptureQueriesContext(connection) as base_queries:
-            response = self.client.get(url, params)
+            response = self.filtered_offerings(url, params)
         self.assertEqual(response.status_code, 200)
 
         for index in range(3):
             offering = self.make_offering(f"UNASSIGNED-MORE-{index}")
             self.add_active_enrollments(offering, 1, f"UNASSIGNED-MORE-{index}")
         with CaptureQueriesContext(connection) as expanded_queries:
-            response = self.client.get(url, params)
+            response = self.filtered_offerings(url, params)
         self.assertEqual(response.status_code, 200)
 
         def relevant_query_counts(captured_queries):
@@ -593,7 +648,7 @@ class OfferingListEnhancementTests(TestCase):
             "term_id": self.term.id,
         }
 
-        active_page_response = self.client.get(url, {**params, "active_page": 2})
+        active_page_response = self.filtered_offerings(url, {**params, "active_page": 2})
 
         self.assertEqual(active_page_response.status_code, 200)
         self.assertEqual(active_page_response.context["active_page_obj"].number, 2)
@@ -605,7 +660,7 @@ class OfferingListEnhancementTests(TestCase):
         self.assertIn(f"academic_year_id={self.academic_year.id}", active_querystring)
         self.assertIn(f"term_id={self.term.id}", active_querystring)
 
-        inactive_page_response = self.client.get(url, {**params, "inactive_page": 2})
+        inactive_page_response = self.filtered_offerings(url, {**params, "inactive_page": 2})
 
         self.assertEqual(inactive_page_response.status_code, 200)
         self.assertEqual(inactive_page_response.context["active_page_obj"].number, 1)
@@ -647,7 +702,7 @@ class OfferingListEnhancementTests(TestCase):
         )
         url = reverse("admin_portal:offering_list")
 
-        active_page_response = self.client.get(url, {"active_page": 2})
+        active_page_response = self.filtered_offerings(url, {"active_page": 2})
         self.assertEqual(active_page_response.status_code, 200)
         self.assertEqual(active_page_response.context["active_page_obj"].number, 2)
         self.assertEqual(active_page_response.context["inactive_page_obj"].number, 1)
@@ -659,7 +714,7 @@ class OfferingListEnhancementTests(TestCase):
             [active_assignment.id],
         )
 
-        inactive_page_response = self.client.get(url, {"inactive_page": 2})
+        inactive_page_response = self.filtered_offerings(url, {"inactive_page": 2})
         self.assertEqual(inactive_page_response.status_code, 200)
         self.assertEqual(inactive_page_response.context["active_page_obj"].number, 1)
         self.assertEqual(inactive_page_response.context["inactive_page_obj"].number, 2)
@@ -683,7 +738,7 @@ class OfferingListEnhancementTests(TestCase):
             "inactive_page": "3",
         }
 
-        response = self.client.get(reverse("admin_portal:offering_list"), params)
+        response = self.filtered_offerings(reverse("admin_portal:offering_list"), params)
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Print Unassigned Course Offerings")
@@ -694,12 +749,14 @@ class OfferingListEnhancementTests(TestCase):
             (
                 f"{reverse('admin_portal:offering_unassigned_print')}?campus_id={self.campus.id}"
                 f"&academic_year_id={self.academic_year.id}&term_id={self.term.id}"
-                f"&department_id={self.department.id}&q=SEC-1"
+                f"&department_id={self.department.id}&q=SEC-1&unassigned=1"
             ),
         )
-        self.assertNotIn("unassigned=", print_url)
         self.assertNotIn("active_page=", print_url)
         self.assertNotIn("inactive_page=", print_url)
+        print_response = self.client.get(print_url)
+        self.assertIn("apply_filters=1", print_response.context["source_url"])
+        self.assertIn("unassigned=1", print_response.context["source_url"])
 
     def test_unassigned_print_report_uses_exact_active_rows_counts_and_sorting(self):
         self.course.title = "Zulu Course"
@@ -798,7 +855,7 @@ class OfferingListEnhancementTests(TestCase):
             self.make_offering(f"PRINT-PAGE-{index:02d}")
         other_campus = Campus.objects.create(tenant=self.tenant, code="C2", name="Hidden Campus")
 
-        source_response = self.client.get(reverse("admin_portal:offering_list"), {"active_page": 2})
+        source_response = self.filtered_offerings(reverse("admin_portal:offering_list"), {"active_page": 2})
         print_response = self.client.get(reverse("admin_portal:offering_unassigned_print"))
         forged_filter_response = self.client.get(
             reverse("admin_portal:offering_unassigned_print"),
@@ -824,15 +881,18 @@ class OfferingListEnhancementTests(TestCase):
 
         for parameter_name, malformed_value in malformed_filters.items():
             with self.subTest(parameter_name=parameter_name):
-                list_response = self.client.get(list_url, {parameter_name: malformed_value})
+                list_response = self.filtered_offerings(list_url, {parameter_name: malformed_value})
                 print_response = self.client.get(print_url, {parameter_name: malformed_value})
 
                 self.assertEqual(list_response.status_code, 200)
-                self.assertEqual(list_response.context["active_page_obj"].paginator.count, 0)
-                self.assertEqual(list_response.context["inactive_page_obj"].paginator.count, 0)
-                self.assertEqual(print_response.status_code, 200)
-                self.assertEqual(print_response.context["report_total"], 0)
-                self.assertNotContains(print_response, self.offering.section.code)
+                self.assertNotIn("active_page_obj", list_response.context)
+                self.assertTrue(list_response.context["filter_error"])
+                if parameter_name in {"academic_year_id", "term_id"}:
+                    self.assertEqual(print_response.status_code, 400)
+                else:
+                    self.assertEqual(print_response.status_code, 200)
+                    self.assertEqual(print_response.context["report_total"], 0)
+                    self.assertNotContains(print_response, self.offering.section.code)
 
         valid_filters = {
             "campus_id": self.campus.id,
@@ -840,7 +900,7 @@ class OfferingListEnhancementTests(TestCase):
             "term_id": self.term.id,
             "department_id": self.department.id,
         }
-        valid_list_response = self.client.get(list_url, valid_filters)
+        valid_list_response = self.filtered_offerings(list_url, valid_filters)
         valid_print_response = self.client.get(print_url, valid_filters)
 
         self.assertEqual(valid_list_response.status_code, 200)

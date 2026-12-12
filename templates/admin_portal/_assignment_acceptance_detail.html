@@ -1,0 +1,23 @@
+{% if not configured %}
+  <p>Unavailable. Configure the active AY and term.</p>
+{% elif page_obj.object_list %}
+  {% regroup page_obj.object_list by campus_code as campus_groups %}
+  {% for campus in campus_groups %}
+    <h3 class="h6 mt-3">{{ campus.grouper }}</h3>
+    <table class="table table-sm">
+      <thead><tr><th scope="col">Faculty Name</th><th scope="col">Accepted</th><th scope="col">Not Accepted</th></tr></thead>
+      <tbody>
+        {% for row in campus.list %}<tr><td>{{ row.name }}</td><td>{{ row.accepted }}</td><td>{{ row.outstanding }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  {% endfor %}
+  {% if page_obj.has_other_pages %}
+    <nav aria-label="Outstanding faculty pages" class="d-flex gap-2 align-items-center">
+      {% if page_obj.has_previous %}<button class="btn btn-sm btn-outline-light" data-details-page="{{ page_obj.previous_page_number }}">Previous</button>{% endif %}
+      <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+      {% if page_obj.has_next %}<button class="btn btn-sm btn-outline-light" data-details-page="{{ page_obj.next_page_number }}">Next</button>{% endif %}
+    </nav>
+  {% endif %}
+{% else %}
+  <p>No outstanding assignment acceptance in this scope.</p>
+{% endif %}

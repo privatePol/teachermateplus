@@ -1,26 +1,32 @@
 """Read-only Admin dashboard selectors and fragment endpoints."""
 from datetime import datetime, time, timedelta
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 from django.contrib.sessions.models import Session
 from django.core import signing
 from django.core.paginator import Paginator
-from django.db.models import Count, Exists, OuterRef, Q, Subquery
-from django.http import JsonResponse
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Value
+from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 from django.views.decorators.cache import never_cache
 
-from apps.accounts.models import ActivePortalSession, User
+from apps.accounts.login_control import LoginAccessService
+from apps.accounts.models import ActivePortalSession, User, UserDeactivationSchedule
+from apps.academics.models import CourseOffering, FacultyAssignment
 from apps.academics.services import AcademicGovernanceService
 from apps.core.decorators import portal_required, permission_required
+from apps.core.services.features import FeatureSettingsService
 from apps.core.services.permissions import PermissionService
 from apps.core.services.scope import ScopeService
 from apps.enrollment.models import ClassListChangeRequest
 from apps.grading.models import GradeCorrectionRequest, GradeSubmissionReopenRequest
 from apps.grading.services import GradingGovernanceService
+from apps.rbac.models import UserRole
+from apps.tenants.models import Campus
 from .services import AdminScopeService
 
 
@@ -296,3 +302,226 @@ def reopen_card_view(request):
     if not persisted_poll_scope_matches(request):
         return JsonResponse({"error": "scope_changed"}, status=409)
     return render(request, "admin_portal/_dashboard_reopen_card.html", {"reopen_request_monitor": monitor})
+
+
+_MANILA = ZoneInfo("Asia/Manila")
+_FACULTY_REPORT_PERMISSIONS = {"admin_portal.access", "dashboard.read", "faculty_assignments.read"}
+_ACCEPTED = Q(response_status=FacultyAssignment.ResponseStatus.ACCEPTED, accepted_at__isnull=False)
+
+
+def faculty_reporting_scope(request, *, account_review=False, selected_permissions=None):
+    scope = getattr(request, "scope", {})
+    tenant_id, selected_campus_id = scope.get("tenant_id"), scope.get("campus_id")
+    all_campuses = request.GET.get("campus_scope") == "authorized"
+    enabled = (
+        FeatureSettingsService.is_faculty_account_review_enabled if account_review
+        else FeatureSettingsService.is_faculty_assignment_acceptance_analytics_enabled
+    )
+    if not tenant_id or not enabled(tenant_id=tenant_id):
+        return None
+    required = _FACULTY_REPORT_PERMISSIONS | ({"users.read"} if account_review else set())
+    campuses = Campus.objects.filter(
+        tenant_id=tenant_id, tenant__is_active=True, is_active=True,
+        pk__in=scope.get("campus_ids", []),
+    ).order_by("code", "pk").values("id", "code")
+    allowed = []
+    for campus in campuses:
+        permissions = selected_permissions if campus["id"] == selected_campus_id else None
+        if permissions is None:
+            permissions = PermissionService.get_effective_permission_codes(
+                request.user, tenant_id=tenant_id, campus_id=campus["id"],
+            )
+        if required <= permissions:
+            allowed.append(campus)
+    visible = allowed if all_campuses else [campus for campus in allowed if campus["id"] == selected_campus_id]
+    if not visible:
+        return None
+    return {
+        "tenant_id": tenant_id, "campuses": visible, "all_campuses": all_campuses,
+        "may_choose_all": len(allowed) > 1,
+        "scope_label": "Authorized campuses" if all_campuses else "Selected campus",
+        "supervision_label": "" if request.user.is_superuser else "Faculty within your campus and supervision permissions",
+    }
+
+
+def _report_faculty_ids(request, reporting):
+    return AdminScopeService._faculty_ids_by_monitoring_campus(
+        request, report_campus_ids=[campus["id"] for campus in reporting["campuses"]],
+    )
+
+
+def _acceptance_groups(request, reporting):
+    year, term = academic_scope(request)
+    if not (year and term):
+        return None
+    faculty_ids = _report_faculty_ids(request, reporting)
+    return AdminScopeService.scoped_faculty_assignments(
+        request, faculty_ids_by_campus=faculty_ids, allow_unprogrammed_offerings=True,
+    ).filter(
+        is_active=True, offering__tenant_id=reporting["tenant_id"],
+        offering__academic_year_id=year.pk, offering__term_id=term.pk,
+    ).exclude(offering__status=CourseOffering.Status.ARCHIVED).filter(
+        Q(tenant_id__isnull=True) | Q(tenant_id=reporting["tenant_id"]),
+        Q(campus_id__isnull=True) | Q(campus_id=F("offering__campus_id")),
+    ).order_by().values("offering__campus_id", "faculty_user_id").annotate(
+        assignments=Count("pk"), accepted=Count("pk", filter=_ACCEPTED),
+    )
+
+
+def assignment_acceptance_summary(request, reporting, *, now=None):
+    groups = _acceptance_groups(request, reporting)
+    campuses = {campus["id"]: {**campus, "total": 0, "complete": 0} for campus in reporting["campuses"]}
+    if groups is not None:
+        for group in groups.iterator():
+            campus = campuses[group["offering__campus_id"]]
+            campus["total"] += 1
+            campus["complete"] += int(group["assignments"] == group["accepted"])
+    return {
+        "configured": groups is not None,
+        "campuses": list(campuses.values()) if groups is not None else [],
+        "checked_at": (now or timezone.now()).astimezone(_MANILA).strftime("%Y-%m-%d %H:%M:%S %Z"),
+    }
+
+
+def _account_review_candidates(request, reporting):
+    year, term = academic_scope(request)
+    if not (year and term):
+        return None
+    tenant_id = reporting["tenant_id"]
+    other_responsibilities = UserRole.objects.filter(
+        user_id=OuterRef("pk"), is_active=True, role__is_active=True,
+    ).exclude(role__code="FACULTY")
+    other_tenant_membership = UserRole.objects.filter(
+        user_id=OuterRef("pk"), is_active=True, role__is_active=True,
+        tenant_id__isnull=False,
+    ).exclude(tenant_id=tenant_id)
+    current_load = FacultyAssignment.objects.filter(
+        faculty_user_id=OuterRef("pk"), is_active=True, offering__is_active=True,
+        offering__tenant_id=tenant_id, offering__academic_year_id=year.pk, offering__term_id=term.pk,
+    ).exclude(offering__status=CourseOffering.Status.ARCHIVED)
+    outside_tenant_load = FacultyAssignment.objects.filter(
+        faculty_user_id=OuterRef("pk"), is_active=True, offering__is_active=True,
+    ).exclude(Q(offering__tenant_id=tenant_id) | Q(offering__status=CourseOffering.Status.ARCHIVED))
+    pending_review = UserDeactivationSchedule.objects.filter(
+        user_id=OuterRef("pk"), status=UserDeactivationSchedule.Status.PENDING,
+    )
+    direct_admin_grants = LoginAccessService.direct_admin_grants(OuterRef("pk"))
+    continuing_load = LoginAccessService.continuing_assignments(OuterRef("pk")).exclude(offering__term_id=term.pk)
+    # Protection predicates only decide eligibility. No hidden role or load data is projected.
+    return User.objects.filter(
+        is_active=True, is_staff=False, is_superuser=False, login_disabled=False,
+    ).filter(
+        Q(default_tenant_id=tenant_id) | Q(default_tenant_id__isnull=True),
+        ~Exists(other_responsibilities), ~Exists(other_tenant_membership),
+        ~Exists(current_load), ~Exists(outside_tenant_load), ~Exists(pending_review),
+        ~Exists(direct_admin_grants), ~Exists(continuing_load),
+    )
+
+
+def faculty_account_review_summary(request, reporting):
+    candidates = _account_review_candidates(request, reporting)
+    rows = []
+    total = None
+    if candidates is not None:
+        faculty_ids = _report_faculty_ids(request, reporting)
+        all_ids = set()
+        for ids in faculty_ids.values():
+            all_ids.update(ids)
+        eligible_ids = set(candidates.filter(pk__in=all_ids).values_list("pk", flat=True))
+        total = len(eligible_ids)
+        rows = [
+            {**campus, "count": len(eligible_ids.intersection(faculty_ids[campus["id"]]))}
+            for campus in reporting["campuses"]
+        ]
+    return {"configured": candidates is not None, "campuses": rows, "total": total}
+
+
+@require_GET
+@never_cache
+@portal_required("ADMIN")
+@permission_required("dashboard.read")
+def faculty_account_review_view(request):
+    reporting = faculty_reporting_scope(request, account_review=True)
+    if reporting is None:
+        return HttpResponseForbidden("Faculty account review is unavailable in this scope.")
+    candidates = _account_review_candidates(request, reporting)
+    page = None
+    if candidates is not None:
+        faculty_ids = _report_faculty_ids(request, reporting)
+        rows = [
+            candidates.filter(pk__in=faculty_ids[campus["id"]]).order_by().annotate(
+                campus_code=Value(campus["code"]),
+            ).values("pk", "campus_code", "first_name", "middle_name", "last_name", "username", "email")
+            for campus in reporting["campuses"]
+        ]
+        result = rows[0].union(*rows[1:], all=True) if len(rows) > 1 else rows[0]
+        page = Paginator(result.order_by("campus_code", "last_name", "first_name", "pk"), 25).get_page(request.GET.get("page"))
+        for row in page:
+            row["name"] = " ".join(row[key] for key in ("first_name", "middle_name", "last_name") if row[key]) or row["username"]
+        page.querystring = "campus_scope=authorized" if reporting["all_campuses"] else ""
+    from .views import _scope_context
+    return render(request, "admin_portal/faculty_account_review.html", {
+        **_scope_context(request), "reporting": reporting, "page_obj": page,
+        "configured": candidates is not None,
+    })
+
+
+def _acceptance_scope_identity(request, reporting):
+    return [scope_identity(request), reporting["all_campuses"], [campus["id"] for campus in reporting["campuses"]]]
+
+
+def assignment_acceptance_token(request, reporting):
+    return signing.dumps(_acceptance_scope_identity(request, reporting), salt="assignment-acceptance", compress=True)
+
+
+def _acceptance_poll_scope(request):
+    if {"scope_tenant_id", "scope_campus_id"} & request.GET.keys():
+        return None, JsonResponse({"error": "scope_changed"}, status=409)
+    if not request.user.is_authenticated:
+        return None, JsonResponse({"error": "sign_in_expired"}, status=401)
+    reporting = faculty_reporting_scope(request)
+    if reporting is None:
+        return None, JsonResponse({"error": "permission_changed"}, status=403)
+    try:
+        identity = signing.loads(request.GET.get("scope_token", ""), salt="assignment-acceptance", max_age=86400)
+    except signing.BadSignature:
+        identity = None
+    if identity != _acceptance_scope_identity(request, reporting):
+        return None, JsonResponse({"error": "scope_changed"}, status=409)
+    return reporting, None
+
+
+@require_GET
+@never_cache
+def assignment_acceptance_summary_view(request):
+    reporting, error = _acceptance_poll_scope(request)
+    if error is not None:
+        return error
+    summary = assignment_acceptance_summary(request, reporting)
+    if not persisted_poll_scope_matches(request):
+        return JsonResponse({"error": "scope_changed"}, status=409)
+    return JsonResponse(summary)
+
+
+@require_GET
+@never_cache
+def assignment_acceptance_details_view(request):
+    reporting, error = _acceptance_poll_scope(request)
+    if error is not None:
+        return error
+    groups = _acceptance_groups(request, reporting)
+    page = None
+    if groups is not None:
+        incomplete = groups.filter(accepted__lt=F("assignments")).annotate(
+            campus_code=F("offering__campus__code"), first_name=F("faculty_user__first_name"),
+            middle_name=F("faculty_user__middle_name"), last_name=F("faculty_user__last_name"),
+            username=F("faculty_user__username"), outstanding=F("assignments") - F("accepted"),
+        ).order_by("campus_code", "last_name", "first_name", "faculty_user_id")
+        page = Paginator(incomplete, 25).get_page(request.GET.get("page"))
+        for row in page:
+            row["name"] = " ".join(row[key] for key in ("first_name", "middle_name", "last_name") if row[key]) or row["username"]
+    if not persisted_poll_scope_matches(request):
+        return JsonResponse({"error": "scope_changed"}, status=409)
+    return render(request, "admin_portal/_assignment_acceptance_detail.html", {
+        "page_obj": page, "configured": groups is not None,
+    })

@@ -1,5 +1,7 @@
 {% extends "admin_portal/base.html" %}
 
+{% load static %}
+
 {% block admin_content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h2 class="h5 mb-0">Enrollment</h2>
@@ -13,12 +15,13 @@
     {% endif %}
   </div>
 </div>
+<p class="small text-muted mb-2">Status counts for active records matching the other filters</p>
 <div class="row g-3 mb-3">
   <div class="col-lg-3 col-md-6">
     <div class="card border-0 shadow-sm">
       <div class="card-body">
         <div class="small text-muted text-uppercase fw-semibold">Status Count</div>
-        <div class="h3 mb-1 text-success">{{ status_summary.active }}</div>
+        <div class="h3 mb-1 text-success">{% if filters_applied and not filter_error %}{{ status_summary.active }}{% else %}&mdash;{% endif %}</div>
         <div class="text-muted">ACTIVE</div>
       </div>
     </div>
@@ -27,7 +30,7 @@
     <div class="card border-0 shadow-sm">
       <div class="card-body">
         <div class="small text-muted text-uppercase fw-semibold">Status Count</div>
-        <div class="h3 mb-1 text-danger">{{ status_summary.drp }}</div>
+        <div class="h3 mb-1 text-danger">{% if filters_applied and not filter_error %}{{ status_summary.drp }}{% else %}&mdash;{% endif %}</div>
         <div class="text-muted">DRP</div>
       </div>
     </div>
@@ -36,7 +39,7 @@
     <div class="card border-0 shadow-sm">
       <div class="card-body">
         <div class="small text-muted text-uppercase fw-semibold">Status Count</div>
-        <div class="h3 mb-1 text-warning">{{ status_summary.w }}</div>
+        <div class="h3 mb-1 text-warning">{% if filters_applied and not filter_error %}{{ status_summary.w }}{% else %}&mdash;{% endif %}</div>
         <div class="text-muted">W</div>
       </div>
     </div>
@@ -45,13 +48,14 @@
     <div class="card border-0 shadow-sm">
       <div class="card-body">
         <div class="small text-muted text-uppercase fw-semibold">Status Count</div>
-        <div class="h3 mb-1 text-info">{{ status_summary.inc }}</div>
+        <div class="h3 mb-1 text-info">{% if filters_applied and not filter_error %}{{ status_summary.inc }}{% else %}&mdash;{% endif %}</div>
         <div class="text-muted">INC</div>
       </div>
     </div>
   </div>
 </div>
-<form class="row g-2 mb-3">
+<form method="get" class="row g-2 mb-3" data-list-filters data-options-url="{% url 'admin_portal:enrollment_filter_options' %}">
+  <input type="hidden" name="apply_filters" value="1">
   <div class="col-md-2">
     <select class="form-select" name="campus_id">
       <option value="">All Campuses</option>
@@ -60,29 +64,18 @@
       {% endfor %}
     </select>
   </div>
-  <div class="col-md-2">
-    <select class="form-select" name="academic_year_id">
-      <option value="">All Academic Years</option>
-      {% for ay in academic_years %}
-        <option value="{{ ay.id }}" {% if ay.id|stringformat:'s' == academic_year_id %}selected{% endif %}>{{ ay.code }}</option>
-      {% endfor %}
+  {% include "admin_portal/shared/list_academic_filters.html" %}
+  <div class="col-md-4" data-lookup="section">
+    <label class="form-label small mb-1" for="lookup-section">Find sections</label>
+    <div class="input-group mb-1">
+      <input class="form-control" type="search" id="lookup-section" placeholder="Section code or name" data-lookup-search>
+      <button class="btn btn-outline-secondary" type="button" data-lookup-button>Find</button>
+    </div>
+    <select class="form-select" name="section_id" aria-label="Section">
+      <option value="">All sections</option>
+      {% if selected_section_label %}<option value="{{ section_id }}" selected>{{ selected_section_label }}</option>{% endif %}
     </select>
-  </div>
-  <div class="col-md-2">
-    <select class="form-select" name="term_id">
-      <option value="">All Terms</option>
-      {% for t in terms %}
-        <option value="{{ t.id }}" {% if t.id|stringformat:'s' == term_id %}selected{% endif %}>{{ t.code }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div class="col-md-3">
-    <select class="form-select" name="section_id">
-      <option value="">All Sections</option>
-      {% for s in sections %}
-        <option value="{{ s.id }}" {% if s.id|stringformat:'s' == section_id %}selected{% endif %}>{{ s.code }}</option>
-      {% endfor %}
-    </select>
+    <span class="form-text" role="status" data-lookup-status></span>
   </div>
   <div class="col-md-3">
     <select class="form-select" name="course_id">
@@ -93,15 +86,17 @@
     </select>
   </div>
 
-  <div class="col-md-4">
-    <select class="form-select" name="offering_id">
-      <option value="">All Offerings</option>
-      {% for o in offerings %}
-        <option value="{{ o.id }}" {% if o.id|stringformat:'s' == offering_id %}selected{% endif %}>
-          {{ o.course.title }} ({{ o.course.code }}) | {{ o.section.name|default:o.section.code }} | {{ o.term.name|default:o.term.code }}
-        </option>
-      {% endfor %}
+  <div class="col-md-4" data-lookup="offering">
+    <label class="form-label small mb-1" for="lookup-offering">Find offerings</label>
+    <div class="input-group mb-1">
+      <input class="form-control" type="search" id="lookup-offering" placeholder="Course or section" data-lookup-search>
+      <button class="btn btn-outline-secondary" type="button" data-lookup-button>Find</button>
+    </div>
+    <select class="form-select" name="offering_id" aria-label="Offering">
+      <option value="">All offerings</option>
+      {% if selected_offering_label %}<option value="{{ offering_id }}" selected>{{ selected_offering_label }}</option>{% endif %}
     </select>
+    <span class="form-text" role="status" data-lookup-status></span>
   </div>
   <div class="col-md-2">
     <select class="form-select" name="status">
@@ -116,5 +111,13 @@
   <div class="col-md-1"><button class="btn btn-outline-secondary w-100">Filter</button></div>
   <div class="col-md-1"><a class="btn btn-outline-dark w-100" href="{% url 'admin_portal:enrollment_list' %}">Reset</a></div>
 </form>
-{% include "admin_portal/shared/active_inactive_sections.html" with section_label="Enrollment Records" table_template="admin_portal/enrollment/enrollment_table.html" active_empty_message="No active enrollment records found." inactive_empty_message="No inactive enrollment records found." %}
+{% if filter_error %}
+  <div class="alert alert-warning" role="alert">{{ filter_error }}</div>
+{% endif %}
+{% if filters_applied and not filter_error %}
+  {% include "admin_portal/shared/active_inactive_sections.html" with section_label="Enrollment Records" table_template="admin_portal/enrollment/enrollment_table.html" active_empty_message="No active enrollment records found." inactive_empty_message="No inactive enrollment records found." %}
+{% else %}
+  {% include "admin_portal/enrollment/enrollment_table.html" with empty_message="Select your filters and click Filter to display records." %}
+{% endif %}
+<script src="{% static 'admin_portal/list_filters.js' %}" defer></script>
 {% endblock %}

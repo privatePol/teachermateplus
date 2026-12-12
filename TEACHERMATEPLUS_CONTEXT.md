@@ -1,3 +1,16 @@
+## 2026-12-12 – Admin Portal remediation boundaries
+
+- Enrollment applies the same campus, tenant and department scope to option lookups, selected-option hydration and filtered results. Initial navigation still skips result queries.
+- A scoped College Dean with no active departments has no supervised faculty in either dashboard report. Faculty account review shares login control's stored active Admin Portal grant and continuing open assignment predicates. It retains existing account protections and performs only reads.
+- Dashboard acceptance permits null-program offerings only through its own eligibility path. An explicit Grade Prediction refresh requires the requested offering and its active template period. Ordinary navigation retains in-scope fallback.
+
+## 2026-12-12 – Admin Portal scope and faculty reporting
+
+- The academic monitors resolve the selected tenant's current AY and term per request. Historical selection is explicit and respects existing academic and assignment visibility. Explanation URLs carry scope mode and recheck offering, period, enrollment and identity access.
+- The offerings and enrollment lists use `apply_filters=1` to distinguish initial navigation from a submitted broad or narrow search. Term selection uses IDs and validates the year relationship. Enrollment status counts retain the non-status filters.
+- Enable `FEATURE_FACULTY_ACCOUNT_REVIEW_ENABLED` and `FEATURE_FACULTY_ASSIGNMENT_ACCEPTANCE_ANALYTICS_ENABLED` separately in Configurable Features. Both default off. The dashboard checks permissions and faculty supervision per campus. Account review excludes protected accounts. Acceptance groups active current-term loads by campus and faculty, counting `ACCEPTED` only with an acceptance timestamp. Closed active offerings contribute and archived offerings are excluded.
+- The read-only acceptance poll uses signed scope, a 300-second interval and the existing idle-session protections. The detail drawer is paginated and fetched on demand. No migration is required.
+
 ## 2026-12-08 - Release Center and section-set regeneration
 - Answer Key release lists batch the same offering scope predicates used by exact release checks. Each request reuses course and campus authorization for new target rows and history. Inactive campuses remain history only.
 - The Answer Key review Back link returns to the filtered Release Center via GET. Exam Generation Status shows the saved section name and A/B version, with historical set labels retained. Regenerate section sets links to that course's workspace, which builds a fresh input fingerprint and presents the existing confirmation.

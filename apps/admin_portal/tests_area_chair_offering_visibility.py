@@ -120,7 +120,7 @@ class AreaChairCourseOfferingVisibilityTests(TestCase):
         )
 
     def test_area_chair_offering_list_includes_same_campus_college_siblings_only(self):
-        response = self.client.get(reverse("admin_portal:offering_list"))
+        response = self.client.get(reverse("admin_portal:offering_list"), {"apply_filters": "1"})
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "BA-1A")
@@ -132,7 +132,7 @@ class AreaChairCourseOfferingVisibilityTests(TestCase):
         self.assertNotContains(response, f'<option value="{self.jhs.id}"', html=False)
 
     def test_standard_scope_service_remains_department_limited(self):
-        response = self.client.get(reverse("admin_portal:offering_list"))
+        response = self.client.get(reverse("admin_portal:offering_list"), {"apply_filters": "1"})
         request = response.wsgi_request
 
         standard_ids = set(AdminScopeService.scoped_course_offerings(request).values_list("id", flat=True))

@@ -1,3 +1,16 @@
+## 2026-12-12 – Admin Portal targeted remediation
+
+- Enrollment options and applied lists enforce effective campus and department access within the selected tenant. An unauthorized selection cannot populate offering or section labels or enrollment totals.
+- Faculty dashboard reports keep an empty dean department scope empty. Acceptance analytics includes otherwise eligible offerings with no program.
+- Faculty account review uses the login-control predicates for direct Admin Portal grants and continuing open assignments outside the current term.
+- Grade Prediction refresh requires the exact authorized class and period. Stale links show a recovery message.
+
+## 2026-12-12 – Admin Portal scope, filtered lists and faculty reporting
+
+- Faculty Grade Book, grade explanations and Grade Prediction use the configured academic year and term. Authorized reviewers can explicitly choose an eligible historical pair.
+- Course Offerings and Enrollment load records after Filter. Course Offerings supports faculty-name search and year-dependent term options. Enrollment uses bounded offering and section lookups and shows status counts for the other applied filters.
+- The dashboard adds optional, read-only faculty account review and assignment acceptance analytics. Assignment acceptance refreshes every five minutes and loads outstanding faculty into a paginated drawer on demand. Both features default off.
+
 ## 2026-12-08 - Release Center and section-set regeneration
 - Release Center reuses scoped recipient campus evidence and permission decisions within each request. Exact release confirmation still checks each selected target and revision.
 - Back to Release Center from Answer Key review returns to the selected cycle status and campus without confirming release. Exam Generation Status names paired sets by saved section and version and opens the course's Generation Workspace for regeneration.

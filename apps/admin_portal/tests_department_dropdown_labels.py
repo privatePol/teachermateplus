@@ -244,7 +244,7 @@ class DepartmentDropdownLabelTests(TestCase):
         )
 
     def test_offering_list_department_filter_prefixes_campus_when_all_campuses_are_visible(self):
-        response = self.client.get(reverse("admin_portal:offering_list"))
+        response = self.client.get(reverse("admin_portal:offering_list"), {"apply_filters": "1"})
 
         self.assertEqual(response.status_code, 200)
         content = response.content.decode("utf-8")
@@ -275,7 +275,7 @@ class DepartmentDropdownLabelTests(TestCase):
             room="102",
         )
 
-        response = self.client.get(reverse("admin_portal:offering_list"))
+        response = self.client.get(reverse("admin_portal:offering_list"), {"apply_filters": "1"})
 
         self.assertEqual(response.status_code, 200)
         content = response.content.decode("utf-8")

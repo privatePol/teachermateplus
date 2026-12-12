@@ -378,12 +378,15 @@ class AdminScopeService:
         return AdminScopeService._visible_queryset(request, queryset)
 
     @staticmethod
-    def scoped_faculty_assignments(request, *, include_all_campuses=False):
+    def scoped_faculty_assignments(
+        request, *, include_all_campuses=False, faculty_ids_by_campus=None, allow_unprogrammed_offerings=False,
+    ):
         tenants = list(AdminScopeService.active_scoped_tenants(request).values_list("id", flat=True))
-        faculty_ids_by_campus = AdminScopeService._faculty_ids_by_monitoring_campus(
-            request,
-            include_all_campuses=include_all_campuses,
-        )
+        if faculty_ids_by_campus is None:
+            faculty_ids_by_campus = AdminScopeService._faculty_ids_by_monitoring_campus(
+                request,
+                include_all_campuses=include_all_campuses,
+            )
         terms = AdminScopeService.active_scoped_terms(request).values_list("id", flat=True)
         campus_faculty_filter = models.Q(pk__in=[])
         for campus_id, faculty_user_ids in faculty_ids_by_campus.items():
@@ -392,21 +395,26 @@ class AdminScopeService:
                     offering__campus_id=campus_id,
                     faculty_user_id__in=faculty_user_ids,
                 )
+        active_program = models.Q(offering__program__is_active=True, offering__program__department__is_active=True)
+        if allow_unprogrammed_offerings:
+            active_program &= models.Q(
+                offering__program__tenant_id=models.F("offering__tenant_id"),
+                offering__program__campus_id=models.F("offering__campus_id"),
+            )
+            active_program |= models.Q(offering__program__isnull=True)
         queryset = (
             FacultyAssignment.objects.filter(
                 offering__tenant_id__in=tenants,
                 offering__term_id__in=terms,
                 offering__is_active=True,
                 offering__department__is_active=True,
-                offering__program__is_active=True,
-                offering__program__department__is_active=True,
                 offering__course__is_active=True,
                 offering__section__is_active=True,
                 offering__section__department__is_active=True,
                 offering__section__program__is_active=True,
                 offering__section__program__department__is_active=True,
             )
-            .filter(campus_faculty_filter)
+            .filter(campus_faculty_filter, active_program)
             .filter(models.Q(offering__course__department__isnull=True) | models.Q(offering__course__department__is_active=True))
             .select_related(
                 "offering",
@@ -467,8 +475,10 @@ class AdminScopeService:
         return AdminScopeService._visible_queryset(request, queryset)
 
     @staticmethod
-    def scoped_enrollments(request):
-        tenants, campuses, departments = AdminScopeService._scoped_tenant_campus_department_ids(request)
+    def scoped_enrollments(request, *, scope_ids=None):
+        tenants, campuses, departments = (
+            scope_ids if scope_ids is not None else AdminScopeService._scoped_tenant_campus_department_ids(request)
+        )
         academic_years = list(AdminScopeService.active_scoped_academic_years(request).values_list("id", flat=True))
         terms = list(AdminScopeService.active_scoped_terms(request).values_list("id", flat=True))
         queryset = (
@@ -578,15 +588,16 @@ class AdminScopeService:
         return campus_ids
 
     @staticmethod
-    def _faculty_ids_by_monitoring_campus(request, *, include_all_campuses=False):
+    def _faculty_ids_by_monitoring_campus(request, *, include_all_campuses=False, report_campus_ids=None):
         tenant_id = getattr(request, "scope", {}).get("tenant_id")
         if not tenant_id:
             return {}
-        campus_ids = AdminScopeService._monitoring_campus_ids(
-            request,
-            include_all_campuses=include_all_campuses,
-        )
-        uses_dean_chain = AdminScopeService._uses_college_dean_supervision(request)
+        if report_campus_ids is None:
+            campus_ids = AdminScopeService._monitoring_campus_ids(request, include_all_campuses=include_all_campuses)
+            uses_dean_chain = AdminScopeService._uses_college_dean_supervision(request)
+        else:
+            campus_ids = report_campus_ids
+            uses_dean_chain = False
         faculty_ids_by_campus = {}
         for campus_id in campus_ids:
             department_ids = None
@@ -600,20 +611,30 @@ class AdminScopeService:
                     models.Q(tenant_id=tenant_id) | models.Q(tenant__isnull=True)
                 ).filter(models.Q(campus_id=campus_id) | models.Q(campus__isnull=True))
                 unrestricted_department_scope = role_scope.filter(department__isnull=True).exists()
-                accessible_department_ids = ScopeService.get_accessible_department_ids(
-                    request.user,
-                    tenant_id=tenant_id,
-                    campus_id=campus_id,
-                )
+                if report_campus_ids is not None:
+                    uses_dean_chain = role_scope.exists() and not role_scope.exclude(
+                        role__code=AdminScopeService.COLLEGE_DEAN_ROLE_CODE,
+                    ).exists()
                 if uses_dean_chain:
+                    if unrestricted_department_scope:
+                        dean_department_ids = list(Department.objects.filter(
+                            tenant_id=tenant_id, campus_id=campus_id, is_active=True,
+                        ).values_list("pk", flat=True))
+                    else:
+                        dean_department_ids = ScopeService.expand_department_ids(
+                            role_scope.filter(department__is_active=True).values_list("department_id", flat=True),
+                            tenant_id=tenant_id, campus_id=campus_id,
+                        )
                     department_ids = AdminScopeService._college_dean_area_chair_department_ids(
                         request,
                         tenant_ids=[tenant_id],
                         campus_ids=[campus_id],
-                        dean_department_ids=accessible_department_ids,
+                        dean_department_ids=dean_department_ids,
                     )
                 elif not unrestricted_department_scope:
-                    department_ids = accessible_department_ids
+                    department_ids = ScopeService.get_accessible_department_ids(
+                        request.user, tenant_id=tenant_id, campus_id=campus_id,
+                    )
 
             faculty_roles = UserRole.objects.filter(
                 role__code="FACULTY",
@@ -672,12 +693,16 @@ class AdminScopeService:
         campus_ids,
         dean_department_ids,
     ):
+        # Even a tenant-wide dean receives the active department IDs for this campus.
+        if not dean_department_ids:
+            return []
         area_chair_roles = (
             UserRole.objects.filter(
                 is_active=True,
                 role__is_active=True,
                 tenant_id__in=tenant_ids,
                 campus_id__in=campus_ids,
+                department_id__in=dean_department_ids,
             )
             .filter(
                 models.Q(role__code__in=AdminScopeService.AREA_CHAIR_ROLE_CODES)
@@ -685,8 +710,6 @@ class AdminScopeService:
             )
             .exclude(department__isnull=True)
         )
-        if dean_department_ids:
-            area_chair_roles = area_chair_roles.filter(department_id__in=dean_department_ids)
         department_ids = []
         for assignment in area_chair_roles.only("department_id", "tenant_id", "campus_id"):
             department_ids.extend(

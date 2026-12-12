@@ -15,6 +15,14 @@ from apps.core.services.permissions import PermissionService
 from apps.core.services.scope import ScopeService
 
 
+DASHBOARD_POLL_PATHS = {
+    "/admin-portal/dashboard/queue-counts/",
+    "/admin-portal/dashboard/reopen-card/",
+    "/admin-portal/dashboard/assignment-acceptance/summary/",
+    "/admin-portal/dashboard/assignment-acceptance/details/",
+}
+
+
 class ScopeResolutionMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
@@ -41,7 +49,7 @@ class ScopeResolutionMiddleware:
         return response
 
     def __call__(self, request):
-        if (request.path_info in {"/admin-portal/dashboard/queue-counts/", "/admin-portal/dashboard/reopen-card/"}
+        if (request.path_info in DASHBOARD_POLL_PATHS
                 and {"scope_tenant_id", "scope_campus_id"} & request.GET.keys()):
             # Polls must observe the shared session selection, never select scope.
             # Leave rejection to the view so idle-deadline handling still runs.
@@ -56,7 +64,7 @@ class ScopeResolutionMiddleware:
         else:
             ScopeService.attach_scope_to_request(request)
         response = self.get_response(request)
-        if request.path_info in {"/admin-portal/dashboard/queue-counts/", "/admin-portal/dashboard/reopen-card/"}:
+        if request.path_info in DASHBOARD_POLL_PATHS:
             return self._protect_poll_session_cookie(response)
         return response
 
@@ -78,9 +86,7 @@ class SessionTimeoutMiddleware:
 
         user = getattr(request, "user", None)
         session = getattr(request, "session", None)
-        background_monitor = request.method == "GET" and request.path_info in {
-            "/admin-portal/dashboard/reopen-card/", "/admin-portal/dashboard/queue-counts/",
-        }
+        background_monitor = request.method == "GET" and request.path_info in DASHBOARD_POLL_PATHS
         if session is not None and getattr(user, "is_authenticated", False):
             tenant_id = getattr(request, "scope", {}).get("tenant_id")
             timeout_minutes = FeatureSettingsService.get_session_timeout_minutes(

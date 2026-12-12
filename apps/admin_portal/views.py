@@ -17,8 +17,9 @@ from django import forms as django_forms
 from django.core.mail import EmailMultiAlternatives
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db import transaction
-from django.db.models import Avg, Count, Exists, Max, OuterRef, Prefetch, Q, Sum, Value
+from django.db import models as django_models, transaction
+from django.db.models import prefetch_related_objects
+from django.db.models import Avg, Count, Exists, F, Max, OuterRef, Prefetch, Q, Sum, Value
 from django.db.models.functions import Coalesce, Concat
 from django.db.models.deletion import ProtectedError, RestrictedError
 from io import BytesIO
@@ -139,6 +140,10 @@ from apps.auditlog.models import AuditLog
 from apps.core.decorators import permission_required, portal_required
 from .dashboard import (
     active_term_requests as _dashboard_active_term_requests,
+    assignment_acceptance_summary,
+    assignment_acceptance_token,
+    faculty_account_review_summary,
+    faculty_reporting_scope,
     logged_in_users as _dashboard_logged_in_users,
     request_queues as _dashboard_request_queues,
     selected_campus_cml_requests as _dashboard_cml_requests,
@@ -210,7 +215,7 @@ from apps.imports.services import BulkImportService
 from apps.navigation.models import MenuGroup, MenuItem, MenuItemPermission
 from apps.notifications.models import SubmissionNonComplianceNotice
 from apps.predictions.services import PredictionAuditService, PredictionSnapshotService
-from apps.rbac.models import Permission, Role, RolePermission, UserRole
+from apps.rbac.models import Permission, Role, RolePermission, UserPermission, UserRole
 from apps.students.models import Student
 from apps.student_portal.models import StudentAccountLink
 from apps.student_portal.services import StudentAccountProvisioningService
@@ -604,16 +609,22 @@ def _active_inactive_pages(request, queryset, per_page=20):
     }
 
 
-def _enrollment_list_offering_options_queryset(request):
-    tenant_ids = list(AdminScopeService.scoped_tenants(request).values_list("id", flat=True))
-    campus_ids = list(AdminScopeService.scoped_campuses(request).values_list("id", flat=True))
-    department_ids = list(AdminScopeService.scoped_departments(request).values_list("id", flat=True))
-    queryset = (
+def _enrollment_list_offering_options_queryset(scope_ids):
+    tenant_ids, campus_ids, department_ids = scope_ids
+    return (
         CourseOffering.objects.filter(
             is_active=True,
             tenant_id__in=tenant_ids,
             campus_id__in=campus_ids,
             department_id__in=department_ids,
+            department__campus_id=F("campus_id"),
+            department__tenant_id=F("tenant_id"),
+            section__tenant_id=F("tenant_id"),
+            section__campus_id=F("campus_id"),
+            section__department_id__in=department_ids,
+            section__program__department_id__in=department_ids,
+            section__program__tenant_id=F("tenant_id"),
+            section__program__campus_id=F("campus_id"),
         )
         .filter(
             tenant__is_active=True,
@@ -640,7 +651,6 @@ def _enrollment_list_offering_options_queryset(request):
         )
         .order_by("course__code", "section__code", "term__sequence_no")
     )
-    return AdminScopeService._visible_queryset(request, queryset)
 
 
 def _record_delete_confirmation_code(row) -> str:
@@ -1678,6 +1688,9 @@ def dashboard_view(request):
     request._admin_dashboard_academic_scope = (current_tenant_id, active_academic_year, active_term)
     reopen_request_monitor = _dashboard_reopen_monitor(request, permissions=permissions, now=now)
     correction_queue, cml_queue = _dashboard_request_queues(request, permissions=permissions)
+    account_reporting = faculty_reporting_scope(request, account_review=True, selected_permissions=permissions)
+    acceptance_reporting = faculty_reporting_scope(request, selected_permissions=permissions)
+
 
     context = {
         "stats": {
@@ -1704,6 +1717,12 @@ def dashboard_view(request):
         "cml_queue": cml_queue,
         "has_governance_alerts": has_governance_alerts,
         "dashboard_scope_token": _dashboard_scope_token(request),
+        "account_reporting": account_reporting,
+        "faculty_account_review": faculty_account_review_summary(request, account_reporting) if account_reporting else None,
+        "acceptance_reporting": acceptance_reporting,
+        "assignment_acceptance": assignment_acceptance_summary(request, acceptance_reporting, now=now) if acceptance_reporting else None,
+        "assignment_acceptance_token": assignment_acceptance_token(request, acceptance_reporting) if acceptance_reporting else "",
+
     }
     context.update(_scope_context(request))
     return render(request, "admin_portal/dashboard.html", context)
@@ -4546,6 +4565,14 @@ def configurable_features_settings_view(request):
     current_role_codes = FeatureSettingsService.get_correction_registrar_auto_email_role_codes(tenant_id=tenant_id)
     current_default_recipients = FeatureSettingsService.get_correction_registrar_default_recipients(tenant_id=tenant_id)
     current_campus_recipients = FeatureSettingsService.get_correction_registrar_campus_recipients(tenant_id=tenant_id)
+    reporting_settings = {
+        "faculty_account_review_enabled": FeatureSettingsService.FACULTY_ACCOUNT_REVIEW_ENABLED_KEY,
+        "faculty_assignment_acceptance_analytics_enabled": FeatureSettingsService.FACULTY_ASSIGNMENT_ACCEPTANCE_ANALYTICS_ENABLED_KEY,
+    }
+    current_reporting_settings = {
+        field: bool(SystemSettingService.get(key, tenant_id=tenant_id, default=False))
+        for field, key in reporting_settings.items()
+    }
     current_assignment_reminders_enabled = FeatureSettingsService.is_faculty_assignment_reminders_enabled(
         tenant_id=tenant_id,
         default=True,
@@ -4837,6 +4864,7 @@ def configurable_features_settings_view(request):
             "correction_registrar_auto_email_enabled": current_auto_email_enabled,
             "correction_registrar_auto_email_roles": role_queryset.filter(code__in=current_role_codes),
             "correction_registrar_default_recipients": ", ".join(current_default_recipients),
+            **current_reporting_settings,
             "faculty_assignment_reminders_enabled": current_assignment_reminders_enabled,
             "faculty_assignment_auto_expire_enabled": current_assignment_auto_expire_enabled,
             "faculty_assignment_primary_default_enabled": current_assignment_primary_default_enabled,
@@ -5143,6 +5171,8 @@ def configurable_features_settings_view(request):
             value_type="JSON",
             is_active=True,
         )
+        for field, key in reporting_settings.items():
+            SystemSettingService.set(key, form.cleaned_data[field], tenant_id=tenant_id, value_type="BOOL", is_active=True)
         SystemSettingService.set(
             FeatureSettingsService.FACULTY_ASSIGNMENT_REMINDERS_ENABLED_KEY,
             bool(form.cleaned_data["faculty_assignment_reminders_enabled"]),
@@ -5556,6 +5586,7 @@ def configurable_features_settings_view(request):
                 "correction_registrar_auto_email_role_codes": current_role_codes,
                 "correction_registrar_default_recipients": current_default_recipients,
                 "correction_registrar_campus_recipients": current_campus_recipients,
+                **current_reporting_settings,
                 "faculty_assignment_reminders_enabled": current_assignment_reminders_enabled,
                 "faculty_assignment_auto_expire_enabled": current_assignment_auto_expire_enabled,
                 "faculty_assignment_primary_default_enabled": current_assignment_primary_default_enabled,
@@ -5660,6 +5691,7 @@ def configurable_features_settings_view(request):
                 "correction_registrar_auto_email_role_codes": selected_role_codes,
                 "correction_registrar_default_recipients": selected_default_recipients,
                 "correction_registrar_campus_recipients": selected_campus_recipients,
+                **{field: form.cleaned_data[field] for field in reporting_settings},
                 "faculty_assignment_reminders_enabled": bool(form.cleaned_data["faculty_assignment_reminders_enabled"]),
                 "faculty_assignment_auto_expire_enabled": bool(form.cleaned_data["faculty_assignment_auto_expire_enabled"]),
                 "faculty_assignment_primary_default_enabled": bool(
@@ -5779,6 +5811,7 @@ def configurable_features_settings_view(request):
                     FeatureSettingsService.CORRECTION_REGISTRAR_AUTO_EMAIL_ROLE_CODES_KEY,
                     FeatureSettingsService.CORRECTION_REGISTRAR_DEFAULT_RECIPIENTS_KEY,
                     FeatureSettingsService.CORRECTION_REGISTRAR_CAMPUS_RECIPIENTS_KEY,
+                    *reporting_settings.values(),
                     FeatureSettingsService.FACULTY_ASSIGNMENT_REMINDERS_ENABLED_KEY,
                     FeatureSettingsService.FACULTY_ASSIGNMENT_AUTO_EXPIRE_ENABLED_KEY,
                     FeatureSettingsService.FACULTY_ASSIGNMENT_PRIMARY_DEFAULT_ENABLED_KEY,
@@ -8856,7 +8889,51 @@ def _offering_list_filter_id(request, parameter_name):
     if not raw_value:
         return None, False
     parsed_value = _safe_int(raw_value)
-    return parsed_value, parsed_value is None
+    return parsed_value, not parsed_value or parsed_value < 0
+
+
+def _list_academic_filters(request, *, applied, selected_tenant_only=False):
+    options = _academic_filter_options(request, selected_tenant_only=selected_tenant_only)
+    if applied:
+        year_value = request.GET.get("academic_year_id", "").strip()
+        term_value = request.GET.get("term_id", "").strip()
+        error = _validate_academic_filters(options, year_value, term_value)
+    else:
+        year_id, term_id = _admin_active_academic_scope_ids(request)
+        year_value, term_value = str(year_id or ""), str(term_id or "")
+        error = ""
+    return {**options, "academic_year_id": year_value, "term_id": term_value, "filter_error": error}
+
+
+def _offering_display_assignments():
+    return FacultyAssignment.objects.filter(is_active=True).filter(
+        Q(tenant_id__isnull=True) | Q(tenant_id=F("offering__tenant_id")),
+        Q(campus_id__isnull=True) | Q(campus_id=F("offering__campus_id")),
+    )
+
+
+def _offering_faculty_name_matches(query):
+    # Match the names displayed by User.full_name, including its username fallback.
+    names = ("faculty_user__first_name", "faculty_user__middle_name", "faculty_user__last_name")
+    matches = _offering_display_assignments().filter(offering_id=OuterRef("pk")).annotate(
+        search_name=Concat(
+            names[0], Value(" "),
+            django_models.Case(
+                django_models.When(
+                    Q(faculty_user__middle_name="") | Q(faculty_user__middle_name__isnull=True), then=Value(""),
+                ),
+                default=Concat(names[1], Value(" ")),
+            ),
+            names[2],
+        ),
+    )
+    return Exists(matches.filter(
+        Q(search_name__icontains=" ".join(query.split()))
+        | Q(
+            Q(faculty_user__middle_name="") | Q(faculty_user__middle_name__isnull=True),
+            faculty_user__first_name="", faculty_user__last_name="", faculty_user__username__icontains=query,
+        )
+    ))
 
 
 def _filter_offering_list_queryset(request, queryset):
@@ -8884,6 +8961,7 @@ def _filter_offering_list_queryset(request, queryset):
     if q:
         queryset = queryset.filter(
             Q(course__code__icontains=q) | Q(section__code__icontains=q) | Q(schedule_text__icontains=q)
+            | _offering_faculty_name_matches(q)
         )
     return queryset
 
@@ -8933,67 +9011,54 @@ def _offering_report_scope_context(request):
 @portal_required("ADMIN")
 @permission_required("offerings.read")
 def offering_list_view(request):
-    queryset = _filter_offering_list_queryset(
-        request,
-        AdminScopeService.scoped_course_offerings_for_list(request),
-    )
-    q = request.GET.get("q", "").strip()
+    applied = request.GET.get("apply_filters") == "1"
+    context = _list_academic_filters(request, applied=applied)
     unassigned = request.GET.get("unassigned") == "1"
-    if unassigned:
-        active_assignment_exists = FacultyAssignment.objects.filter(
-            offering_id=OuterRef("pk"),
-            is_active=True,
-        )
-        queryset = queryset.annotate(
-            has_active_faculty=Exists(active_assignment_exists)
-        ).filter(has_active_faculty=False)
-    queryset = queryset.order_by(
-        "campus__name",
-        "campus__code",
-        "term__sequence_no",
-        "term__name",
-        "section__name",
-        "section__code",
-        "course__title",
-        "course__code",
-        "id",
-    ).annotate(
-        enrolled_count=Count(
-            "enrollments",
-            filter=Q(
-                enrollments__is_active=True,
-                enrollments__enrollment_status=Enrollment.Status.ACTIVE,
-            ),
-            distinct=True,
-        )
-    ).prefetch_related(
-        Prefetch(
-            "faculty_assignments",
-            queryset=FacultyAssignment.objects.filter(is_active=True)
-            .select_related("faculty_user")
-            .order_by(
-                "-is_primary",
-                "faculty_user__last_name",
-                "faculty_user__first_name",
-                "id",
-            ),
-            to_attr="offering_faculty_assignments",
-        )
-    )
-    context = {
-        "q": q,
-        "unassigned": unassigned,
-        "unassigned_print_url": _url_with_query_params(
-            reverse("admin_portal:offering_unassigned_print"),
-            _offering_list_filter_params(request),
-        ),
+    report_params = _offering_list_filter_params(request) if applied else {
+        name: context[name] for name in ("academic_year_id", "term_id") if context[name]
     }
-    context.update(_active_inactive_pages(request, queryset))
-    _with_inactive_record_metadata(request, context, model_key="offering")
+    if unassigned:
+        report_params["unassigned"] = "1"
     context.update(_scope_context(request))
-    context["academic_years"] = AdminScopeService.active_scoped_academic_years(request)
-    context["terms"] = AdminScopeService.active_scoped_terms(request)
-    context["departments"] = AdminScopeService.course_offering_list_departments(request)
+    context.update({
+        "q": request.GET.get("q", "").strip(),
+        "unassigned": unassigned,
+        "filters_applied": applied,
+        "unassigned_print_url": _url_with_query_params(reverse("admin_portal:offering_unassigned_print"), report_params),
+        "departments": AdminScopeService.course_offering_list_departments(request),
+    })
+    for name in ("campus_id", "department_id"):
+        if applied and _offering_list_filter_id(request, name)[1]:
+            context["filter_error"] = "Select a valid campus and department."
+    if applied and not context["filter_error"]:
+        queryset = _filter_offering_list_queryset(request, AdminScopeService.scoped_course_offerings_for_list(request))
+        if unassigned:
+            queryset = queryset.filter(~Exists(FacultyAssignment.objects.filter(offering_id=OuterRef("pk"), is_active=True)))
+        queryset = queryset.order_by(
+            "campus__name", "campus__code", "term__sequence_no", "term__name",
+            "section__name", "section__code", "course__title", "course__code", "id",
+        )
+        context.update(_active_inactive_pages(request, queryset))
+        # Materialize only the two existing page slices. Keep the paginator on the base queryset.
+        pages = [context[key] for key in ("active_page_obj", "inactive_page_obj")]
+        rows = [row for page in pages for row in page]
+        if rows:
+            counts = dict(
+                Enrollment.objects.filter(
+                    course_offering_id__in=[row.pk for row in rows],
+                    is_active=True, enrollment_status=Enrollment.Status.ACTIVE,
+                ).order_by().values("course_offering_id").annotate(total=Count("pk")).values_list("course_offering_id", "total")
+            )
+            prefetch_related_objects(rows, Prefetch(
+                "faculty_assignments",
+                queryset=_offering_display_assignments().select_related("faculty_user").order_by(
+                    "-is_primary", "faculty_user__last_name", "faculty_user__first_name", "id",
+                ),
+                to_attr="offering_faculty_assignments",
+            ))
+            for row in rows:
+                row.enrolled_count = counts.get(row.pk, 0)
+        _with_inactive_record_metadata(request, context, model_key="offering")
     return render(request, "admin_portal/academics/offering_list.html", context)
 
 
@@ -9001,6 +9066,9 @@ def offering_list_view(request):
 @portal_required("ADMIN")
 @permission_required("offerings.read")
 def offering_unassigned_print_view(request):
+    academic_filters = _list_academic_filters(request, applied=True)
+    if academic_filters["filter_error"]:
+        return HttpResponse(academic_filters["filter_error"], status=400)
     active_assignment_exists = FacultyAssignment.objects.filter(
         offering_id=OuterRef("pk"),
         is_active=True,
@@ -9025,7 +9093,9 @@ def offering_unassigned_print_view(request):
         .select_related("tenant", "campus", "academic_year", "term", "course", "section")
         .order_by("course__title", "course__code", "section__code", "id")
     )
-    filter_params = _offering_list_filter_params(request)
+    filter_params = {**_offering_list_filter_params(request), "apply_filters": "1"}
+    if request.GET.get("unassigned") == "1":
+        filter_params["unassigned"] = "1"
     context = {
         "title": "Unassigned Course Offerings",
         "print_header_name": _report_print_header_name(request),
@@ -9451,9 +9521,121 @@ def faculty_assignment_print_view(request):
     return render(request, "admin_portal/academics/faculty_assignment_print.html", context)
 
 
+def _academic_filter_options(request, *, selected_tenant_only=False):
+    years = AdminScopeService.active_scoped_academic_years(request)
+    terms = AdminScopeService.active_scoped_terms(request).filter(tenant_id=F("academic_year__tenant_id"))
+    if selected_tenant_only:
+        tenant_id = getattr(request, "scope", {}).get("tenant_id")
+        years = years.filter(tenant_id=tenant_id)
+        terms = terms.filter(tenant_id=tenant_id)
+    return {"academic_years": years, "terms": terms}
+
+
+def _validate_academic_filters(options, year_value, term_value):
+    year_id, term_id = _safe_int(year_value), _safe_int(term_value)
+    if year_value and (not year_id or not options["academic_years"].filter(pk=year_id).exists()):
+        return "Select an authorized academic year."
+    if term_value:
+        terms = options["terms"].filter(pk=term_id)
+        if year_id:
+            terms = terms.filter(academic_year_id=year_id)
+        if not term_id or not terms.exists():
+            return "Select a term within the authorized academic year."
+    return ""
+
+
+def _monitor_academic_scope(request):
+    tenant_id = getattr(request, "scope", {}).get("tenant_id")
+    options = _academic_filter_options(request, selected_tenant_only=True)
+    year_value = request.GET.get("academic_year_id", "").strip()
+    term_value = request.GET.get("term_id", "").strip()
+    mode = request.GET.get("academic_scope")
+    historical = mode == "historical" or (mode is None and bool(year_value or term_value))
+    error = ""
+    if historical:
+        if not (year_value and term_value):
+            error = "Select both an academic year and a term to view history."
+        else:
+            error = _validate_academic_filters(options, year_value, term_value)
+        year_id, term_id = (None, None) if error else (int(year_value), int(term_value))
+    elif mode in (None, "", "current") and not (year_value or term_value):
+        year_id, term_id = _admin_active_academic_scope_ids(request)
+        if not (year_id and term_id):
+            error = "The current academic year and term are not configured. Select a historical scope to continue."
+    else:
+        year_id, term_id = None, None
+        error = "Select a valid academic scope."
+    params = {"academic_scope": "historical", "academic_year_id": year_id, "term_id": term_id} if historical else {
+        "academic_scope": "current",
+    }
+    return {
+        **options,
+        "monitor_academic_error": error,
+        "monitor_scope_params": params,
+        "monitor_year_id": year_value,
+        "monitor_term_id": term_value,
+        "monitor_year": options["academic_years"].filter(pk=year_id).first() if year_id else None,
+        "monitor_term": options["terms"].filter(pk=term_id).first() if term_id else None,
+        "monitor_tenant_id": tenant_id,
+    }
+
+
+def _monitor_assignments(request, academic_scope, *, permission_code):
+    year, term = academic_scope["monitor_year"], academic_scope["monitor_term"]
+    if not (year and term):
+        return FacultyAssignment.objects.none()
+    tenant_id = academic_scope["monitor_tenant_id"]
+    campuses = ScopeService.get_accessible_campus_ids(request.user, tenant_id)
+    selected_campus = getattr(request, "scope", {}).get("campus_id")
+    if selected_campus:
+        campuses = [selected_campus] if selected_campus in campuses else []
+    campuses = [
+        campus_id for campus_id in campuses
+        if PermissionService.has_permission(request.user, permission_code, tenant_id=tenant_id, campus_id=campus_id)
+    ]
+    return AdminScopeService.scoped_faculty_assignments(request).filter(
+        is_active=True,
+        offering__tenant_id=tenant_id,
+        offering__campus_id__in=campuses,
+        offering__academic_year_id=year.pk,
+        offering__term_id=term.pk,
+    )
+
+
+def _monitor_offering_selection(request, assignments, *, allow_fallback=True):
+    offering_map = {assignment.offering_id: assignment.offering for assignment in assignments}
+    offering_id = _safe_int(request.GET.get("offering_id"))
+    if offering_id in offering_map:
+        return offering_map[offering_id], _safe_int(request.GET.get("period_id"))
+    return (next(iter(offering_map.values()), None) if allow_fallback else None), None
+
+
+def _monitor_masks_student_identity(user, offering):
+    scope = {"tenant_id": offering.tenant_id, "campus_id": offering.campus_id}
+    denied = UserPermission.objects.filter(
+        user=user,
+        permission__code="gradebook.view_student_identity",
+        permission__is_active=True,
+        grant_type=UserPermission.GrantType.DENY,
+    ).filter(
+        Q(tenant_id=offering.tenant_id) | Q(tenant_id__isnull=True),
+        Q(campus_id=offering.campus_id) | Q(campus_id__isnull=True),
+    ).exists()
+    return denied or _should_mask_gradebook_student_identity(user, **scope)
+
+
+def _monitor_student_matches(student, query, *, masked):
+    if masked:
+        searchable = (_mask_student_number(student.student_no), _mask_student_name(student))
+    else:
+        searchable = (student.student_no, student.last_name, student.first_name)
+    return any(query in value.casefold() for value in searchable)
+
+
 @portal_required("ADMIN")
 @permission_required("faculty_gradebook_monitor.read")
 def faculty_gradebook_monitor_view(request):
+    academic_scope = _monitor_academic_scope(request)
     faculty_ids = AdminScopeService.scoped_faculty_users(request)
     all_faculty = User.objects.filter(id__in=faculty_ids, is_active=True).order_by("last_name", "first_name", "username")
 
@@ -9478,46 +9660,26 @@ def faculty_gradebook_monitor_view(request):
     summary_layout = {"class_standing_blocks": [], "exam_components": []}
     visible_exam_components = []
     q = request.GET.get("q", "").strip()
-    scope = getattr(request, "scope", {})
-    is_masked = _should_mask_gradebook_student_identity(
-        request.user,
-        tenant_id=scope.get("tenant_id"),
-        campus_id=scope.get("campus_id"),
-    )
-    can_view_student_identity = not is_masked
+    is_masked = True
+    can_view_student_identity = False
     period_state = None
     submit_readiness = None
     selected_faculty_assignments = FacultyAssignment.objects.none()
     table_colspan = 6
     is_final_period_view = False
 
-    if selected_faculty:
-        selected_faculty_assignments = (
-            AdminScopeService.scoped_faculty_assignments(request)
-            .filter(
-                faculty_user_id=selected_faculty.id,
-                is_active=True,
-                response_status=FacultyAssignment.ResponseStatus.ACCEPTED,
-                accepted_at__isnull=False,
-            )
-            .select_related(
-                "offering",
-                "offering__course",
-                "offering__section",
-                "offering__term",
-                "offering__academic_year",
-                "offering__campus",
-            )
-            .order_by("offering__academic_year__start_date", "offering__term__sequence_no", "offering__course__code")
-        )
-        offering_map = {assignment.offering_id: assignment.offering for assignment in selected_faculty_assignments}
-        selected_offering_id = _safe_int(request.GET.get("offering_id"))
-        if selected_offering_id in offering_map:
-            selected_offering = offering_map[selected_offering_id]
-        elif offering_map:
-            selected_offering = next(iter(offering_map.values()))
-
+    if selected_faculty and not academic_scope["monitor_academic_error"]:
+        selected_faculty_assignments = _monitor_assignments(
+            request, academic_scope, permission_code="faculty_gradebook_monitor.read",
+        ).filter(
+            faculty_user_id=selected_faculty.id,
+            response_status=FacultyAssignment.ResponseStatus.ACCEPTED,
+            accepted_at__isnull=False,
+        ).order_by("offering__course__code", "offering__section__code", "offering_id")
+        selected_offering, selected_period_id = _monitor_offering_selection(request, selected_faculty_assignments)
         if selected_offering:
+            is_masked = _monitor_masks_student_identity(request.user, selected_offering)
+            can_view_student_identity = not is_masked
             try:
                 template = FacultyGradingService.resolve_template_for_offering(selected_offering)
             except ValidationError as exc:
@@ -9526,13 +9688,13 @@ def faculty_gradebook_monitor_view(request):
             if template:
                 periods = list(template.periods.filter(is_active=True).order_by("sequence_no", "id"))
                 period_map = {period.id: period for period in periods}
-                selected_period_id = _safe_int(request.GET.get("period_id"))
                 if selected_period_id in period_map:
                     selected_period = period_map[selected_period_id]
                 elif periods:
                     selected_period = periods[0]
 
             if selected_period:
+                explanation_params = {**academic_scope["monitor_scope_params"], "faculty_user_id": selected_faculty.pk}
                 period_state = _period_edit_state(selected_offering, selected_period)
                 period_rows = list(
                     Enrollment.objects.filter(course_offering_id=selected_offering.id, is_active=True)
@@ -9597,13 +9759,10 @@ def faculty_gradebook_monitor_view(request):
                 }
                 filtered_rows = base_rows
                 if q:
-                    lowered_q = q.lower()
+                    lowered_q = q.casefold()
                     filtered_rows = [
-                        row
-                        for row in base_rows
-                        if lowered_q in row["student"].student_no.lower()
-                        or lowered_q in row["student"].last_name.lower()
-                        or lowered_q in row["student"].first_name.lower()
+                        row for row in base_rows
+                        if _monitor_student_matches(row["student"], lowered_q, masked=is_masked)
                     ]
 
                 for row in filtered_rows:
@@ -9620,6 +9779,7 @@ def faculty_gradebook_monitor_view(request):
                                 "grade_type": GradeExplanationService.GRADE_TYPE_PERIOD,
                             },
                         )
+                        period_explain_url = _url_with_query_params(period_explain_url, explanation_params)
                     if is_final_period_view and final_grade_map.get(row["student"].id) is not None:
                         final_explain_url = reverse(
                             "admin_portal:faculty_gradebook_explanation",
@@ -9630,6 +9790,7 @@ def faculty_gradebook_monitor_view(request):
                                 "grade_type": GradeExplanationService.GRADE_TYPE_FINAL,
                             },
                         )
+                        final_explain_url = _url_with_query_params(final_explain_url, explanation_params)
                     rows.append(
                         {
                             "student": row["student"],
@@ -9689,6 +9850,8 @@ def faculty_gradebook_monitor_view(request):
                 )
 
     context = {
+        **academic_scope,
+        "monitor_scope_query": urlencode(academic_scope["monitor_scope_params"]),
         "faculty_q": faculty_q,
         "faculty_candidates": faculty_candidates,
         "selected_faculty": selected_faculty,
@@ -9719,17 +9882,15 @@ def faculty_gradebook_monitor_view(request):
 @portal_required("ADMIN")
 @permission_required("faculty_gradebook_monitor.read")
 def faculty_gradebook_explanation_view(request, offering_id: int, period_id: int, student_id: int, grade_type: str):
-    scoped_assignment = (
-        AdminScopeService.scoped_faculty_assignments(request)
-        .filter(
-            offering_id=offering_id,
-            is_active=True,
-            response_status=FacultyAssignment.ResponseStatus.ACCEPTED,
-            accepted_at__isnull=False,
-        )
-        .select_related("offering", "offering__course", "offering__section", "offering__term", "offering__academic_year", "offering__campus")
-        .first()
+    academic_scope = _monitor_academic_scope(request)
+    assignments = _monitor_assignments(request, academic_scope, permission_code="faculty_gradebook_monitor.read").filter(
+        offering_id=offering_id,
+        response_status=FacultyAssignment.ResponseStatus.ACCEPTED,
+        accepted_at__isnull=False,
     )
+    if "faculty_user_id" in request.GET:
+        assignments = assignments.filter(faculty_user_id=_safe_int(request.GET["faculty_user_id"]))
+    scoped_assignment = assignments.first()
     if not scoped_assignment:
         raise Http404("Grade book row not found in your current scope.")
     offering = scoped_assignment.offering
@@ -9745,15 +9906,15 @@ def faculty_gradebook_explanation_view(request, offering_id: int, period_id: int
     if period is None:
         raise Http404("Invalid grading period.")
     enrollment = get_object_or_404(
-        Enrollment.objects.filter(course_offering=offering, is_active=True).select_related("student"),
+        Enrollment.objects.filter(
+            course_offering=offering, is_active=True,
+            tenant_id=offering.tenant_id, campus_id=offering.campus_id,
+            academic_year_id=offering.academic_year_id, term_id=offering.term_id,
+            student__tenant_id=offering.tenant_id,
+        ).select_related("student"),
         student_id=student_id,
     )
-    scope = getattr(request, "scope", {})
-    is_masked = _should_mask_gradebook_student_identity(
-        request.user,
-        tenant_id=scope.get("tenant_id"),
-        campus_id=scope.get("campus_id"),
-    )
+    is_masked = _monitor_masks_student_identity(request.user, offering)
     normalized_grade_type = (grade_type or "").upper()
     try:
         explanation = GradeExplanationService.build(
@@ -9801,6 +9962,7 @@ def grade_prediction_monitor_view(request):
         messages.error(request, "Grade prediction is currently disabled for your role.")
         return _redirect_back_or_default(request, "admin_portal:dashboard")
 
+    academic_scope = _monitor_academic_scope(request)
     faculty_ids = AdminScopeService.scoped_faculty_users(request)
     all_faculty = User.objects.filter(id__in=faculty_ids, is_active=True).order_by("last_name", "first_name", "username")
 
@@ -9823,31 +9985,21 @@ def grade_prediction_monitor_view(request):
     summary = None
     metric_cards = []
     selected_faculty_assignments = FacultyAssignment.objects.none()
-    is_masked = _should_mask_gradebook_student_identity(request.user)
+    is_masked = True
     q = request.GET.get("q", "").strip()
+    force_refresh = request.GET.get("refresh") == "1"
 
-    if selected_faculty:
-        selected_faculty_assignments = (
-            AdminScopeService.scoped_faculty_assignments(request)
-            .filter(faculty_user_id=selected_faculty.id, is_active=True)
-            .select_related(
-                "offering",
-                "offering__course",
-                "offering__section",
-                "offering__term",
-                "offering__academic_year",
-                "offering__campus",
-            )
-            .order_by("offering__academic_year__start_date", "offering__term__sequence_no", "offering__course__code")
+    if selected_faculty and not academic_scope["monitor_academic_error"]:
+        selected_faculty_assignments = _monitor_assignments(
+            request, academic_scope, permission_code="grade_prediction_monitor.read",
+        ).filter(faculty_user_id=selected_faculty.id).order_by(
+            "offering__course__code", "offering__section__code", "offering_id",
         )
-        offering_map = {assignment.offering_id: assignment.offering for assignment in selected_faculty_assignments}
-        selected_offering_id = _safe_int(request.GET.get("offering_id"))
-        if selected_offering_id in offering_map:
-            selected_offering = offering_map[selected_offering_id]
-        elif offering_map:
-            selected_offering = next(iter(offering_map.values()))
-
-        if selected_offering:
+        selected_offering, selected_period_id = _monitor_offering_selection(
+            request, selected_faculty_assignments, allow_fallback=not force_refresh,
+        )
+        if selected_offering and (not force_refresh or selected_period_id):
+            is_masked = _monitor_masks_student_identity(request.user, selected_offering)
             try:
                 template = FacultyGradingService.resolve_template_for_offering(selected_offering)
             except ValidationError as exc:
@@ -9856,14 +10008,12 @@ def grade_prediction_monitor_view(request):
             if template:
                 periods = list(template.periods.filter(is_active=True).order_by("sequence_no", "id"))
                 period_map = {period.id: period for period in periods}
-                selected_period_id = _safe_int(request.GET.get("period_id"))
                 if selected_period_id in period_map:
                     selected_period = period_map[selected_period_id]
-                elif periods:
+                elif periods and not force_refresh:
                     selected_period = periods[0]
 
             if selected_period:
-                force_refresh = request.GET.get("refresh") == "1"
                 prediction_data = PredictionSnapshotService.get_period_predictions(
                     offering=selected_offering,
                     template_period=selected_period,
@@ -9879,13 +10029,14 @@ def grade_prediction_monitor_view(request):
                 summary = prediction_data["summary"]
                 prediction_rows = prediction_data["rows"]
                 if q:
+                    lowered_q = q.casefold()
                     prediction_rows = [
-                        row
-                        for row in prediction_rows
-                        if q.lower() in row.student.student_no.lower()
-                        or q.lower() in row.student.last_name.lower()
-                        or q.lower() in row.student.first_name.lower()
+                        row for row in prediction_rows
+                        if _monitor_student_matches(row.student, lowered_q, masked=is_masked)
                     ]
+                for row in prediction_rows:
+                    row.display_student_no = _mask_student_number(row.student.student_no) if is_masked else row.student.student_no
+                    row.display_student_name = _mask_student_name(row.student) if is_masked else f"{row.student.last_name}, {row.student.first_name}"
                 metric_cards = [
                     {"label": "Students", "value": summary.student_count, "meta": "Active students in this monitored class."},
                     {
@@ -9911,7 +10062,17 @@ def grade_prediction_monitor_view(request):
                     },
                 ]
 
+    refresh_rejected = force_refresh and selected_period is None
+    if refresh_rejected:
+        selected_offering = None
+        if not academic_scope["monitor_academic_error"]:
+            academic_scope["monitor_academic_error"] = (
+                "This class or grading period is unavailable for refresh. Select the class and period again."
+            )
+
     context = {
+        **academic_scope,
+        "monitor_scope_query": urlencode(academic_scope["monitor_scope_params"]),
         "faculty_q": faculty_q,
         "faculty_candidates": faculty_candidates,
         "selected_faculty": selected_faculty,
@@ -9930,7 +10091,7 @@ def grade_prediction_monitor_view(request):
         "show_target_needed": FeatureSettingsService.show_grade_prediction_target_needed(tenant_id=tenant_id, default=True),
     }
     context.update(_scope_context(request))
-    return render(request, "admin_portal/academics/grade_prediction_monitor.html", context)
+    return render(request, "admin_portal/academics/grade_prediction_monitor.html", context, status=400 if refresh_rejected else 200)
 
 
 @portal_required("ADMIN")
@@ -11407,100 +11568,148 @@ def student_account_link_deactivate_view(request, link_id: int):
     return _redirect_back_or_default(request, "admin_portal:student_account_link_list")
 
 
+_ENROLLMENT_LIST_IDS = ("campus_id", "academic_year_id", "term_id", "section_id", "course_id", "offering_id")
+
+
+def _enrollment_filter_ids(request):
+    return {name: request.GET.get(name, "").strip() for name in _ENROLLMENT_LIST_IDS}
+
+
+def _enrollment_list_scope_ids(request, campus_id):
+    tenant_id = getattr(request, "scope", {}).get("tenant_id")
+    if not tenant_id:
+        return [], [], []
+    campuses = AdminScopeService.active_scoped_campuses(request).filter(tenant_id=tenant_id)
+    if campus_id:
+        campuses = campuses.filter(pk=campus_id)
+    roles = UserRole.objects.filter(user=request.user, is_active=True, role__is_active=True)
+    if not request.user.is_superuser and roles.exclude(role__code="FACULTY").exists():
+        roles = roles.exclude(role__code="FACULTY")
+    roles = roles.filter(Q(tenant_id=tenant_id) | Q(tenant_id__isnull=True))
+    campus_ids = []
+    department_ids = set()
+    for campus in campuses.values_list("pk", flat=True):
+        permissions = PermissionService.get_effective_permission_codes(
+            request.user, tenant_id=tenant_id, campus_id=campus,
+        )
+        if not {"admin_portal.access", "enrollment.read"} <= permissions:
+            continue
+        campus_ids.append(campus)
+        campus_roles = roles.filter(Q(campus_id=campus) | Q(campus_id__isnull=True))
+        if request.user.is_superuser or campus_roles.filter(department__isnull=True).exists():
+            department_ids.update(Department.objects.filter(
+                tenant_id=tenant_id, campus_id=campus, is_active=True,
+            ).values_list("pk", flat=True))
+        else:
+            department_ids.update(ScopeService.expand_department_ids(
+                campus_roles.filter(department__is_active=True).values_list("department_id", flat=True),
+                tenant_id=tenant_id, campus_id=campus,
+            ))
+    return [tenant_id], campus_ids, sorted(department_ids)
+
+
+def _enrollment_filter_option_querysets(scope_ids, ids):
+    tenant_ids, campus_ids, department_ids = scope_ids
+    academic_filters = {name: ids[name] for name in ("academic_year_id", "term_id") if ids[name]}
+    offerings = _enrollment_list_offering_options_queryset(scope_ids).filter(**academic_filters)
+    sections = Section.objects.filter(
+        is_active=True, tenant_id__in=tenant_ids, campus_id__in=campus_ids,
+        department_id__in=department_ids, department__tenant_id=F("tenant_id"), department__campus_id=F("campus_id"),
+        program__department_id__in=department_ids, program__tenant_id=F("tenant_id"), program__campus_id=F("campus_id"),
+        department__is_active=True, program__is_active=True, program__department__is_active=True,
+    )
+    if ids["section_id"]:
+        sections = sections.filter(pk=ids["section_id"])
+    if ids["offering_id"]:
+        offerings = offerings.filter(pk=ids["offering_id"])
+    if academic_filters or ids["offering_id"]:
+        sections = sections.filter(Exists(offerings.filter(section_id=OuterRef("pk"))))
+    offerings = offerings.filter(**{name: ids[name] for name in ("section_id", "course_id") if ids[name]})
+    return offerings, sections
+
+
+@require_GET
+@never_cache
+@portal_required("ADMIN")
+@permission_required("enrollment.read")
+def enrollment_filter_options_view(request):
+    ids = _enrollment_filter_ids(request)
+    error = _validate_academic_filters(
+        _academic_filter_options(request, selected_tenant_only=True), ids["academic_year_id"], ids["term_id"],
+    )
+    if error or any(value and (_safe_int(value) or 0) < 1 for value in ids.values()):
+        return JsonResponse({"error": error or "Select valid enrollment filters."}, status=400)
+    scope_ids = _enrollment_list_scope_ids(request, ids["campus_id"])
+    offerings, sections = _enrollment_filter_option_querysets(scope_ids, ids)
+    query = request.GET.get("search", "").strip()[:100]
+    if request.GET.get("kind") == "section":
+        rows = list(sections.filter(Q(code__icontains=query) | Q(name__icontains=query))
+                    .select_related("campus").order_by("code", "pk")[:51])
+        results = [{"id": row.pk, "label": f"{row.campus.code} / {row.code}"} for row in rows[:50]]
+    else:
+        rows = list(offerings.filter(
+            Q(course__code__icontains=query) | Q(course__title__icontains=query)
+            | Q(section__code__icontains=query) | Q(section__name__icontains=query),
+        ).order_by("course__code", "section__code", "pk")[:51])
+        results = [{"id": row.pk, "label": _enrollment_adjustment_offering_label(row)} for row in rows[:50]]
+    return JsonResponse({"results": results, "more": len(rows) > 50})
+
+
 @portal_required("ADMIN")
 @permission_required("enrollment.read")
 def enrollment_list_view(request):
-    queryset = AdminScopeService.scoped_enrollments(request)
-    campus_id = request.GET.get("campus_id", "").strip()
-    academic_year_id = request.GET.get("academic_year_id", "").strip()
-    term_id = request.GET.get("term_id", "").strip()
-    section_id = request.GET.get("section_id", "").strip()
-    course_id = request.GET.get("course_id", "").strip()
-    offering_id = request.GET.get("offering_id", "").strip()
+    applied = request.GET.get("apply_filters") == "1"
+    context = _list_academic_filters(request, applied=applied, selected_tenant_only=True)
+    ids = _enrollment_filter_ids(request)
+    ids.update({name: context[name] for name in ("academic_year_id", "term_id")})
     status = request.GET.get("status", "").strip().upper()
     if status == "DR":
         status = Enrollment.Status.DRP
-
-    if campus_id:
-        queryset = queryset.filter(campus_id=campus_id)
-    if academic_year_id:
-        queryset = queryset.filter(academic_year_id=academic_year_id)
-    if term_id:
-        queryset = queryset.filter(term_id=term_id)
-    if section_id:
-        queryset = queryset.filter(course_offering__section_id=section_id)
-    if course_id:
-        queryset = queryset.filter(course_offering__course_id=course_id)
-    if offering_id:
-        queryset = queryset.filter(course_offering_id=offering_id)
     q = request.GET.get("q", "").strip()
-    if q:
-        queryset = queryset.filter(
-            Q(student__student_no__icontains=q)
-            | Q(student__last_name__icontains=q)
-            | Q(student__first_name__icontains=q)
-            | Q(course_offering__course__code__icontains=q)
-            | Q(course_offering__section__code__icontains=q)
-        )
-    status_summary = queryset.filter(is_active=True).aggregate(
-        active_count=Count("id", filter=Q(enrollment_status=Enrollment.Status.ACTIVE)),
-        drp_count=Count("id", filter=Q(enrollment_status=Enrollment.Status.DRP)),
-        withdrawn_count=Count("id", filter=Q(enrollment_status=Enrollment.Status.W)),
-        incomplete_count=Count("id", filter=Q(enrollment_status=Enrollment.Status.INC)),
-    )
-    if status:
-        queryset = queryset.filter(enrollment_status=status)
-
-    offerings = _enrollment_list_offering_options_queryset(request)
-    if campus_id:
-        offerings = offerings.filter(campus_id=campus_id)
-    if academic_year_id:
-        offerings = offerings.filter(academic_year_id=academic_year_id)
-    if term_id:
-        offerings = offerings.filter(term_id=term_id)
-    if section_id:
-        offerings = offerings.filter(section_id=section_id)
-    if course_id:
-        offerings = offerings.filter(course_id=course_id)
-
-    # Section options in filter dropdown should follow Campus + Academic Year + Term selection.
-    section_options = AdminScopeService.active_scoped_sections(request)
-    if campus_id:
-        section_options = section_options.filter(campus_id=campus_id)
-    if academic_year_id or term_id:
-        offering_scope = _enrollment_list_offering_options_queryset(request)
-        if campus_id:
-            offering_scope = offering_scope.filter(campus_id=campus_id)
-        if academic_year_id:
-            offering_scope = offering_scope.filter(academic_year_id=academic_year_id)
-        if term_id:
-            offering_scope = offering_scope.filter(term_id=term_id)
-        section_ids = list(offering_scope.values_list("section_id", flat=True).distinct())
-        section_options = section_options.filter(id__in=section_ids)
-    section_options = section_options.distinct()
-
-    context = {"q": q}
-    context.update(_active_inactive_pages(request, queryset))
-    _with_inactive_record_metadata(request, context, model_key="enrollment")
+    if applied and any(value and (_safe_int(value) or 0) < 1 for value in ids.values()) and not context["filter_error"]:
+        context["filter_error"] = "Select valid enrollment filters."
     context.update(_scope_context(request))
-    context["offerings"] = offerings
-    context["academic_years"] = AdminScopeService.active_scoped_academic_years(request)
-    context["terms"] = AdminScopeService.active_scoped_terms(request)
-    context["sections"] = section_options
-    context["courses"] = AdminScopeService.active_scoped_courses(request)
-    context["status"] = status
-    context["campus_id"] = campus_id
-    context["academic_year_id"] = academic_year_id
-    context["term_id"] = term_id
-    context["section_id"] = section_id
-    context["course_id"] = course_id
-    context["offering_id"] = offering_id
-    context["status_summary"] = {
-        "active": status_summary.get("active_count") or 0,
-        "drp": status_summary.get("drp_count") or 0,
-        "w": status_summary.get("withdrawn_count") or 0,
-        "inc": status_summary.get("incomplete_count") or 0,
-    }
+    context.update(ids, q=q, status=status, filters_applied=applied,
+                   courses=AdminScopeService.active_scoped_courses(request))
+    if applied and not context["filter_error"]:
+        scope_ids = _enrollment_list_scope_ids(request, ids["campus_id"])
+        if ids["campus_id"] and not scope_ids[1]:
+            context["filter_error"] = "Select a campus within your authorized filters."
+        elif ids["offering_id"] or ids["section_id"]:
+            offerings, sections = _enrollment_filter_option_querysets(scope_ids, ids)
+            if ids["offering_id"]:
+                selected_offering = offerings.filter(pk=ids["offering_id"]).first()
+                if selected_offering:
+                    context["selected_offering_label"] = _enrollment_adjustment_offering_label(selected_offering)
+                else:
+                    context["filter_error"] = "Select an offering within the authorized filters."
+            if ids["section_id"]:
+                selected_section = sections.filter(pk=ids["section_id"]).first()
+                if selected_section:
+                    context["selected_section_label"] = selected_section.code
+                else:
+                    context["filter_error"] = "Select a section within the authorized filters."
+    if applied and not context["filter_error"]:
+        queryset = AdminScopeService.scoped_enrollments(request, scope_ids=scope_ids)
+        field_names = {"section_id": "course_offering__section_id", "course_id": "course_offering__course_id",
+                       "offering_id": "course_offering_id"}
+        queryset = queryset.filter(**{field_names.get(name, name): value for name, value in ids.items() if value})
+        if q:
+            queryset = queryset.filter(
+                Q(student__student_no__icontains=q) | Q(student__last_name__icontains=q)
+                | Q(student__first_name__icontains=q) | Q(course_offering__course__code__icontains=q)
+                | Q(course_offering__section__code__icontains=q)
+            )
+        context["status_summary"] = queryset.filter(is_active=True).aggregate(
+            active=Count("pk", filter=Q(enrollment_status=Enrollment.Status.ACTIVE)),
+            drp=Count("pk", filter=Q(enrollment_status=Enrollment.Status.DRP)),
+            w=Count("pk", filter=Q(enrollment_status=Enrollment.Status.W)),
+            inc=Count("pk", filter=Q(enrollment_status=Enrollment.Status.INC)),
+        )
+        if status:
+            queryset = queryset.filter(enrollment_status=status)
+        context.update(_active_inactive_pages(request, queryset.order_by("student__last_name", "student__first_name", "pk")))
+        _with_inactive_record_metadata(request, context, model_key="enrollment")
     return render(request, "admin_portal/enrollment/enrollment_list.html", context)
 
 

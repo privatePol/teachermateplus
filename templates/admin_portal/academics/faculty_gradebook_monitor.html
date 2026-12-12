@@ -180,7 +180,7 @@
   <h2 class="h5 mb-0">Faculty Grade Book Monitor</h2>
   <div class="d-flex gap-2">
     {% if grade_prediction_enabled and "grade_prediction_monitor.read" in effective_permissions and selected_faculty and selected_offering and selected_period %}
-    <a class="btn btn-sm btn-outline-primary" href="{% url 'admin_portal:grade_prediction_monitor' %}?faculty_user_id={{ selected_faculty.id }}&offering_id={{ selected_offering.id }}&period_id={{ selected_period.id }}">Open Prediction</a>
+    <a class="btn btn-sm btn-outline-primary" href="{% url 'admin_portal:grade_prediction_monitor' %}?{{ monitor_scope_query }}&amp;faculty_user_id={{ selected_faculty.id }}&offering_id={{ selected_offering.id }}&period_id={{ selected_period.id }}">Open Prediction</a>
     {% endif %}
     <a class="btn btn-sm btn-outline-secondary" href="{% url 'admin_portal:faculty_assignment_list' %}">Back to Faculty Assignments</a>
   </div>
@@ -190,6 +190,7 @@
   <div class="card monitor-card">
     <div class="card-body">
       <form class="row g-3 align-items-end">
+        {% include "admin_portal/academics/monitor_academic_filters.html" %}
         <div class="col-lg-4">
           <label class="form-label">Search Faculty</label>
           <input class="form-control" name="faculty_q" value="{{ faculty_q }}" placeholder="Type faculty username, name, or email">

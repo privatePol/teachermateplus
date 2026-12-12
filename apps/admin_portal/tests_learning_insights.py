@@ -1075,6 +1075,53 @@ class LearningInsightsTests(TestCase):
         UserRole.objects.filter(user=self.area_chair).update(is_active=False)
         self.assertEqual(self.selected_offerings(), set())
 
+    def test_campus_wide_superuser_dean_selects_only_supervised_offerings(self):
+        self.other_department_class()
+        branch = Campus.objects.create(tenant=self.tenant, code="SECOND", name="Second")
+        foreign_tenant = Tenant.objects.create(code="FOREIGN", name="Foreign")
+        foreign_campus = Campus.objects.create(tenant=foreign_tenant, code="FOREIGN", name="Foreign")
+        dean, role = self.monitoring_user("COLLEGE_DEAN", superuser=True)
+        UserRole.objects.create(user=dean, role=role, tenant=foreign_tenant, campus=foreign_campus)
+        self.client.force_login(dean)
+
+        expected = {self.offering_a.pk, self.offering_b.pk}
+        self.assertEqual(self.selected_offerings(), expected)
+        response = self.post("options")
+        self.assertEqual(response.status_code, 200)
+        options = response.json()["options"]
+        self.assertEqual({row["value"] for row in options["offering_id"]}, expected)
+        self.assertEqual({row["value"] for row in options["campus_id"]}, {self.campus.pk})
+        self.assertEqual(self.post(campus_id=branch.pk).status_code, 400)
+        self.assertEqual(self.post(campus_id=foreign_campus.pk).status_code, 400)
+
+        UserPermission.objects.create(
+            user=dean, permission=Permission.objects.get(code="grading_analytics.read"),
+            tenant=self.tenant, campus=self.campus, grant_type=UserPermission.GrantType.DENY,
+        )
+        self.assertEqual(self.selected_offerings(), set())
+        self.assertEqual(self.post().status_code, 403)
+
+    def test_scoped_superuser_dean_with_inactive_department_sees_no_offerings(self):
+        outside_offering, _, outside_department = self.other_department_class()
+        outside_offering.course = Course.objects.create(
+            tenant=self.tenant, campus=self.campus, department=outside_department,
+            code="UNRELATED", title="Unrelated course",
+        )
+        outside_offering.save(update_fields=["course"])
+        UserRole.objects.create(
+            user=self.area_chair, role=self.area_role, tenant=self.tenant,
+            campus=self.campus, department=outside_department,
+        )
+        dean, _ = self.monitoring_user("COLLEGE_DEAN", superuser=True, department=self.department)
+        self.client.force_login(dean)
+        self.assertEqual(self.selected_offerings(), {self.offering_a.pk, self.offering_b.pk})
+
+        Department.objects.filter(pk=self.department.pk).update(is_active=False)
+        self.assertEqual(self.selected_offerings(), set())
+
+        UserRole.objects.filter(user=dean).update(department=None)
+        self.assertEqual(self.selected_offerings(), {outside_offering.pk})
+
     def test_legacy_cross_campus_lecturer_uses_offering_campus_role(self):
         campus = Campus.objects.create(tenant=self.tenant, code="SECOND", name="Second")
         offering, _, department = self.other_department_class(campus)

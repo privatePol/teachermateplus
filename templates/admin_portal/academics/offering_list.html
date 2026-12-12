@@ -1,5 +1,7 @@
 {% extends "admin_portal/base.html" %}
 
+{% load static %}
+
 {% block admin_content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h2 class="h5 mb-0">Course Offerings</h2>
@@ -14,7 +16,8 @@
     {% endif %}
   </div>
 </div>
-<form class="row g-2 mb-3">
+<form method="get" class="row g-2 mb-3" data-list-filters>
+  <input type="hidden" name="apply_filters" value="1">
   <div class="col-md-2">
     <select class="form-select" name="campus_id">
       <option value="">All Campuses</option>
@@ -23,22 +26,7 @@
       {% endfor %}
     </select>
   </div>
-  <div class="col-md-2">
-    <select class="form-select" name="academic_year_id">
-      <option value="">All Academic Years</option>
-      {% for ay in academic_years %}
-        <option value="{{ ay.id }}" {% if ay.id|stringformat:'s' == request.GET.academic_year_id %}selected{% endif %}>{{ ay.code }}{% if ay.name %} - {{ ay.name }}{% endif %}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div class="col-md-2">
-    <select class="form-select" name="term_id">
-      <option value="">All Terms</option>
-      {% for t in terms %}
-        <option value="{{ t.id }}" {% if t.id|stringformat:'s' == request.GET.term_id %}selected{% endif %}>{{ t.code }}</option>
-      {% endfor %}
-    </select>
-  </div>
+  {% include "admin_portal/shared/list_academic_filters.html" %}
   <div class="col-md-1">
     <select class="form-select" name="department_id">
       <option value="">All Departments</option>
@@ -47,8 +35,9 @@
       {% endfor %}
     </select>
   </div>
-  <div class="col-md-3"><input class="form-control" name="q" value="{{ q }}" placeholder="Course/section/schedule"></div>
-  <div class="col-md-2"><button class="btn btn-outline-secondary w-100">Filter</button></div>
+  <div class="col-md-3"><input class="form-control" name="q" value="{{ q }}" placeholder="Course / Section / Schedule / Faculty"></div>
+  <div class="col-md-auto"><button class="btn btn-outline-secondary w-100">Filter</button></div>
+  <div class="col-md-auto"><a class="btn btn-outline-dark w-100" href="{% url 'admin_portal:offering_list' %}">Reset</a></div>
   <div class="col-12">
     <div class="form-check">
       <input class="form-check-input" type="checkbox" name="unassigned" value="1" id="unassigned" {% if unassigned %}checked{% endif %}>
@@ -56,5 +45,13 @@
     </div>
   </div>
 </form>
-{% include "admin_portal/shared/active_inactive_sections.html" with section_label="Course Offerings" table_template="admin_portal/academics/offering_table.html" active_empty_message="No active offerings found." inactive_empty_message="No inactive offerings found." %}
+{% if filter_error %}
+  <div class="alert alert-warning" role="alert">{{ filter_error }}</div>
+{% endif %}
+{% if filters_applied and not filter_error %}
+  {% include "admin_portal/shared/active_inactive_sections.html" with section_label="Course Offerings" table_template="admin_portal/academics/offering_table.html" active_empty_message="No active offerings found." inactive_empty_message="No inactive offerings found." %}
+{% else %}
+  {% include "admin_portal/academics/offering_table.html" with empty_message="Select your filters and click Filter to display records." %}
+{% endif %}
+<script src="{% static 'admin_portal/list_filters.js' %}" defer></script>
 {% endblock %}

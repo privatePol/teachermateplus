@@ -1,14 +1,17 @@
 from datetime import date, timedelta
 from decimal import Decimal
 from io import BytesIO
+from unittest.mock import patch
 import re
 
 from django.conf import settings
 from django.contrib.sessions.backends.db import SessionStore
 from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError
+from django.db import connection
 from django.http import Http404
 from django.test import RequestFactory, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from pypdf import PdfReader
@@ -21,8 +24,10 @@ from apps.admin_portal.views import (
     faculty_activity_monitor_view,
     faculty_gradebook_explanation_view,
     faculty_gradebook_monitor_view,
+    grade_prediction_monitor_view,
 )
 from apps.academics.models import AcademicYear, Course, CourseOffering, FacultyAssignment, Section, Term
+from apps.academics.services import AcademicGovernanceService
 from apps.auditlog.models import AuditLog
 from apps.admin_portal.services import AdminScopeService
 from apps.core.services.scope import ScopeService
@@ -43,7 +48,8 @@ from apps.grading.models import (
     StudentActivityScore,
     StudentPeriodGrade,
 )
-from apps.rbac.models import Permission, Role, RolePermission, UserRole
+from apps.predictions.models import PredictionSnapshot, PredictionSummarySnapshot, PredictionViewLog
+from apps.rbac.models import Permission, Role, RolePermission, UserPermission, UserRole
 from apps.students.models import Student
 from apps.tenants.models import Campus, Department, Program, Tenant
 
@@ -1088,6 +1094,9 @@ class FacultyMonitoringScopeTests(TestCase):
         self.assertNotIn(stale_user.username, usernames)
 
     def test_gradebook_monitor_masks_student_identity_and_logs_view(self):
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.pk, academic_year=self.academic_year, term=self.term,
+        )
         self._accept_assignment()
         template = GradingTemplate.objects.create(
             tenant=self.tenant,
@@ -1255,6 +1264,9 @@ class FacultyMonitoringScopeTests(TestCase):
         self.assertEqual(audit_log.metadata_json.get("masked_student_identity"), True)
 
     def test_gradebook_monitor_lists_only_accepted_faculty_assignments(self):
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.pk, academic_year=self.academic_year, term=self.term,
+        )
         self._accept_assignment()
         template = GradingTemplate.objects.create(
             tenant=self.tenant,
@@ -1318,6 +1330,9 @@ class FacultyMonitoringScopeTests(TestCase):
         self.assertNotIn(pending_course.title, content)
 
     def test_gradebook_monitor_unmasks_student_identity_for_authorized_reviewer(self):
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.pk, academic_year=self.academic_year, term=self.term,
+        )
         self._accept_assignment()
         template = GradingTemplate.objects.create(
             tenant=self.tenant,
@@ -1449,7 +1464,171 @@ class FacultyMonitoringScopeTests(TestCase):
         self.assertEqual(audit_log.metadata_json.get("masked_student_identity"), False)
         self.assertEqual(audit_log.metadata_json.get("student_identity_visible"), True)
 
+    def test_monitor_scope_switches_by_exact_pair_and_keeps_current_links_current(self):
+        period, student = self._seed_gradebook_explanation_fixture()
+        historical = self.offering
+        next_year = AcademicYear.objects.create(
+            tenant=self.tenant, code="NEXT", name="Next", start_date=date(2026, 6, 1), end_date=date(2027, 5, 31),
+        )
+        term = Term.objects.create(tenant=self.tenant, academic_year=next_year, code=self.term.code, name="Same term code")
+        current = CourseOffering.objects.create(
+            tenant=self.tenant, campus=self.campus, department=historical.department, program=historical.program,
+            academic_year=next_year, term=term, course=historical.course, section=historical.section,
+        )
+        self._accept_assignment(FacultyAssignment.objects.create(offering=current, faculty_user=self.faculty_user))
+        historical_selection = {
+            "academic_scope": "historical", "academic_year_id": self.academic_year.pk, "term_id": self.term.pk,
+        }
+        AcademicGovernanceService.set_active_scope(tenant_id=self.tenant.pk, academic_year=next_year, term=term)
+
+        def request(params):
+            req = self.factory.get("/", params)
+            req.user = self.ac_user
+            req.session = {}
+            ScopeService.attach_scope_to_request(req)
+            return req
+
+        view = faculty_gradebook_monitor_view.__wrapped__.__wrapped__
+        params = {"faculty_user_id": self.faculty_user.pk, "offering_id": historical.pk, "period_id": period.pk}
+        with patch("apps.admin_portal.views.render") as render:
+            view(request(params))
+            context = render.call_args.args[2]
+            self.assertEqual(context["selected_offering"], current)
+            self.assertEqual(context["monitor_scope_params"], {"academic_scope": "current"})
+            view(request({**params, **historical_selection}))
+            context = render.call_args.args[2]
+            self.assertEqual(context["selected_offering"], historical)
+            self.assertEqual(context["monitor_scope_params"], historical_selection)
+            self.assertIn("academic_scope=historical", context["rows"][0]["period_explain_url"])
+            view(request({**params, "academic_year_id": next_year.pk, "term_id": self.term.pk}))
+            self.assertIsNone(render.call_args.args[2]["selected_offering"])
+        explain = faculty_gradebook_explanation_view.__wrapped__.__wrapped__
+        args = (historical.pk, period.pk, student.pk, "PERIOD")
+        with patch("apps.admin_portal.views.FacultyGradingService.resolve_template_for_offering") as resolve:
+            with self.assertRaises(Http404):
+                explain(request({"academic_scope": "current"}), *args)
+            resolve.assert_not_called()
+        with patch("apps.admin_portal.views.GradeExplanationService.build") as build:
+            with self.assertRaises(Http404):
+                explain(request({**historical_selection, "faculty_user_id": self.ac_user.pk}), *args)
+            build.assert_not_called()
+        self.assertEqual(explain(request(historical_selection), *args).status_code, 200)
+
+        prediction_view = grade_prediction_monitor_view.__wrapped__.__wrapped__
+        with (
+            patch("apps.admin_portal.views.FeatureSettingsService.can_user_access_grade_prediction", return_value=True),
+            patch("apps.admin_portal.views.PredictionSnapshotService.get_period_predictions", side_effect=RuntimeError("stop after selection")) as prediction,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "stop after selection"):
+                prediction_view(request(params))
+            self.assertEqual(prediction.call_args.kwargs["offering"], current)
+            self.assertFalse(prediction.call_args.kwargs["force_refresh"])
+            AcademicGovernanceService.set_active_scope(tenant_id=self.tenant.pk, academic_year=None, term=None)
+            prediction.reset_mock()
+            response = prediction_view(request(params))
+            self.assertContains(response, "The current academic year and term are not configured")
+            prediction.assert_not_called()
+
+    def test_prediction_refresh_requires_exact_offering_and_period(self):
+        period, _ = self._seed_gradebook_explanation_fixture()
+        next_term = Term.objects.create(tenant=self.tenant, academic_year=self.academic_year, code="NEXT", name="Next term")
+        current_offering = CourseOffering.objects.create(
+            tenant=self.tenant, campus=self.campus, academic_year=self.academic_year, term=next_term,
+            department=self.offering.department, program=self.program, course=self.course, section=self.offering.section,
+        )
+        self._accept_assignment(FacultyAssignment.objects.create(offering=current_offering, faculty_user=self.faculty_user))
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.pk, academic_year=self.academic_year, term=next_term,
+        )
+        # Assignments in the current term also need the authorized campus and tenant.
+        other_campus = Campus.objects.create(tenant=self.tenant, code="PRED-OTHER", name="Other campus")
+        other_tenant = Tenant.objects.create(code="PRED-FOREIGN", name="Foreign tenant")
+        foreign_campus = Campus.objects.create(tenant=other_tenant, code="PRED-FOREIGN", name="Foreign campus")
+        outside_offerings = [
+            CourseOffering.objects.create(
+                tenant=campus.tenant, campus=campus, academic_year=self.academic_year, term=next_term,
+                department=self.offering.department, program=self.program, course=self.course, section=self.offering.section,
+            )
+            for campus in (other_campus, foreign_campus)
+        ]
+        for offering in outside_offerings:
+            self._accept_assignment(FacultyAssignment.objects.create(offering=offering, faculty_user=self.faculty_user))
+        other_template = GradingTemplate.objects.create(tenant=self.tenant, code="PRED-DIFFERENT", name="Different")
+        incompatible_period = GradingTemplatePeriod.objects.create(
+            template=other_template, code="PRELIM", name="Prelim", sequence_no=1, weight_percentage=Decimal("100"),
+        )
+        params = {
+            "refresh": "1", "faculty_user_id": self.faculty_user.pk, "offering_id": current_offering.pk, "period_id": period.pk,
+        }
+
+        def monitor(overrides):
+            req = self.factory.get("/", {**params, **overrides})
+            req.user, req.session = self.ac_user, {}
+            ScopeService.attach_scope_to_request(req)
+            return grade_prediction_monitor_view.__wrapped__.__wrapped__(req)
+
+        with patch("apps.admin_portal.views.FeatureSettingsService.can_user_access_grade_prediction", return_value=True):
+            with (
+                patch("apps.admin_portal.views.PredictionSnapshotService.get_period_predictions") as snapshots,
+                patch("apps.admin_portal.views.PredictionAuditService.log_view") as audit,
+                CaptureQueriesContext(connection) as queries,
+            ):
+                for rejected in (
+                    {"offering_id": self.offering.pk, "academic_scope": "current"},
+                    {"offering_id": "invalid"}, {"offering_id": ""}, {"period_id": ""}, {"period_id": "invalid"},
+                    {"period_id": incompatible_period.pk}, {"faculty_user_id": ""},
+                    *({"offering_id": offering.pk} for offering in outside_offerings),
+                ):
+                    with self.subTest(rejected=rejected):
+                        response = monitor(rejected)
+                        self.assertContains(response, "Select the class and period again.", status_code=400)
+                snapshots.assert_not_called()
+                audit.assert_not_called()
+            self.assertFalse(any(
+                item["sql"].lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE"))
+                for item in queries
+            ))
+            self.assertFalse(PredictionSummarySnapshot.objects.exists())
+            self.assertFalse(PredictionSnapshot.objects.exists())
+            self.assertFalse(PredictionViewLog.objects.exists())
+            self.assertEqual(monitor({}).status_code, 200)
+            self.assertEqual(monitor({
+                "offering_id": self.offering.pk, "academic_scope": "historical",
+                "academic_year_id": self.academic_year.pk, "term_id": self.term.pk,
+            }).status_code, 200)
+        self.assertEqual(set(PredictionSummarySnapshot.objects.values_list("offering_id", "template_period_id")), {
+            (current_offering.pk, period.pk), (self.offering.pk, period.pk),
+        })
+        self.assertEqual(set(PredictionViewLog.objects.values_list("offering_id", "template_period_id")), {
+            (current_offering.pk, period.pk), (self.offering.pk, period.pk),
+        })
+
+    def test_explanation_identity_deny_applies_to_privileged_actor(self):
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.pk, academic_year=self.academic_year, term=self.term,
+        )
+        period, student = self._seed_gradebook_explanation_fixture()
+        self.ac_user.is_superuser = True
+        self.ac_user.save(update_fields=["is_superuser"])
+        permission, _ = Permission.objects.get_or_create(
+            code="gradebook.view_student_identity", defaults={"module": "gradebook", "action": "view_student_identity"},
+        )
+        UserPermission.objects.create(
+            user=self.ac_user, permission=permission, grant_type="DENY", tenant=self.tenant, campus=self.campus,
+        )
+        req = self._build_request()
+        response = faculty_gradebook_explanation_view.__wrapped__.__wrapped__(
+            req, self.offering.pk, period.pk, student.pk, "PERIOD",
+        )
+        self.assertContains(response, "identity masked")
+        self.assertNotContains(response, student.student_no)
+        audit = AuditLog.objects.get(entity_type="GradeExplanation")
+        self.assertEqual((audit.actor_user_id, audit.campus_id, audit.tenant_id), (self.ac_user.pk, self.campus.pk, self.tenant.pk))
+
     def test_gradebook_explanation_masks_identity_and_logs_safe_audit(self):
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.pk, academic_year=self.academic_year, term=self.term,
+        )
         period, student = self._seed_gradebook_explanation_fixture()
         request = self.factory.get(
             f"/admin-portal/academics/faculty-gradebook/explain/{self.offering.id}/{period.id}/{student.id}/PERIOD/"
@@ -1479,6 +1658,9 @@ class FacultyMonitoringScopeTests(TestCase):
         self.assertIsNone(audit_log.after_json)
 
     def test_gradebook_explanation_denies_cross_scope_offering(self):
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.pk, academic_year=self.academic_year, term=self.term,
+        )
         period, student = self._seed_gradebook_explanation_fixture()
         other_tenant = Tenant.objects.create(code="OTHER", name="Other")
         other_campus = Campus.objects.create(tenant=other_tenant, code="OTHER-MAIN", name="Other Main")
@@ -1940,33 +2122,122 @@ class EnrollmentScopeOptimizationTests(TestCase):
         self.assertNotIn(self.inactive_offering_enrollment.id, superadmin_ids)
         self.assertEqual(campus_admin_ids, {self.enrollment.id})
 
-    def test_enrollment_list_page_loads_successfully(self):
+    def test_initial_enrollment_and_reset_do_not_query_results_or_enumerate_offerings(self):
         self.client.force_login(self.super_admin)
+        url = reverse("admin_portal:enrollment_list")
+        for params in ({}, {"active_page": 2}):
+            with CaptureQueriesContext(connection) as queries:
+                response = self.client.get(url, params)
+            self.assertContains(response, "Select your filters and click Filter to display records.")
+            self.assertNotContains(response, "Visible, Student")
+            self.assertNotIn("status_summary", response.context)
+            self.assertFalse(any(
+                '"enrollments"' in row["sql"] or '"course_offerings"' in row["sql"] for row in queries
+            ))
+        loaded = self.client.get(url, {"apply_filters": "1", "status": "DRP"})
+        self.assertEqual(loaded.context["active_page_obj"].paginator.count, 0)
+        self.assertEqual(loaded.context["status_summary"]["active"], 2)
+        self.assertContains(loaded, 'class="h3 mb-1 text-success">2</div>')
+        self.assertContains(loaded, "No active enrollment records found.")
+        self.assertNotContains(loaded, "Select your filters and click Filter to display records.")
+        self.assertContains(self.client.get(url, {"apply_filters": "1"}), "Visible, Student")
 
-        response = self.client.get(reverse("admin_portal:enrollment_list"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Enrollment Records")
-        self.assertContains(response, "Visible, Student")
-
-    def test_enrollment_list_offering_dropdown_uses_direct_query(self):
+    def test_enrollment_list_offering_lookup_is_bounded_and_scoped(self):
         self.client.force_login(self.campus_admin)
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(reverse("admin_portal:enrollment_filter_options"))
+        self.assertEqual([row["id"] for row in response.json()["results"]], [self.offering.id])
+        option_queries = [row["sql"].upper() for row in queries if '"course_offerings"' in row["sql"]]
+        self.assertEqual(len(option_queries), 1)
+        self.assertIn("LIMIT 51", option_queries[0])
+        self.assertNotIn(" IN (SELECT", option_queries[0])
 
-        response = self.client.get(reverse("admin_portal:enrollment_list"))
-
-        self.assertEqual(response.status_code, 200)
-        sql = " ".join(str(response.context["offerings"].query).upper().split())
-        self.assertIn("COURSE_OFFERINGS", sql)
-        self.assertNotIn(" IN (SELECT", sql)
-        self.assertNotIn('ID" IN (SELECT', sql)
-
-    def test_enrollment_list_offering_dropdown_is_scoped(self):
+    def test_enrollment_lookup_and_hydration_recheck_each_campus_permission(self):
+        # Tenant-wide membership authorizes both campuses until a campus-specific DENY applies.
+        UserRole.objects.filter(user=self.campus_admin).update(campus=None, department=None)
         self.client.force_login(self.campus_admin)
+        lookup = reverse("admin_portal:enrollment_filter_options")
+        listing = reverse("admin_portal:enrollment_list")
+        pair = {"academic_year_id": self.academic_year.pk, "term_id": self.term.pk}
+        for kind, field, local, remote in (
+            ("offering", "offering_id", self.offering, self.other_offering),
+            ("section", "section_id", self.section, self.other_section),
+        ):
+            response = self.client.get(lookup, {**pair, "kind": kind})
+            self.assertEqual({row["id"] for row in response.json()["results"]}, {local.pk, remote.pk})
+            loaded = self.client.get(listing, {**pair, "apply_filters": "1", field: remote.pk})
+            self.assertTrue(loaded.context[f"selected_{kind}_label"])
+        UserPermission.objects.create(
+            user=self.campus_admin, tenant=self.tenant, campus=self.other_campus,
+            permission=Permission.objects.get(code="enrollment.read"), grant_type=UserPermission.GrantType.DENY,
+        )
+        for kind, field, local, remote in (
+            ("offering", "offering_id", self.offering, self.other_offering),
+            ("section", "section_id", self.section, self.other_section),
+        ):
+            broad = self.client.get(lookup, {**pair, "kind": kind})
+            self.assertEqual([row["id"] for row in broad.json()["results"]], [local.pk])
+            denied_options = self.client.get(lookup, {"kind": kind, field: remote.pk})
+            self.assertEqual(denied_options.json(), {"results": [], "more": False})
+            denied_page = self.client.get(listing, {**pair, "apply_filters": "1", field: remote.pk})
+            self.assertTrue(denied_page.context["filter_error"])
+            self.assertNotIn(f"selected_{kind}_label", denied_page.context)
+            self.assertNotIn("status_summary", denied_page.context)
+            self.assertNotContains(denied_page, self.other_section.code)
+        denied_campus = self.client.get(listing, {"apply_filters": "1", "campus_id": self.other_campus.pk})
+        self.assertNotIn("status_summary", denied_campus.context)
+        self.assertEqual(self.client.get(listing, {"apply_filters": "1"}).context["status_summary"]["active"], 1)
 
-        response = self.client.get(reverse("admin_portal:enrollment_list"))
+    def test_enrollment_options_respect_department_scope_when_effective_scope_becomes_empty(self):
+        self.client.force_login(self.campus_admin)
+        dept = Department.objects.create(tenant=self.tenant, campus=self.campus, code="HIDDEN", name="Hidden")
+        program = Program.objects.create(
+            tenant=self.tenant, campus=self.campus, department=dept, code="HIDDEN", name="Hidden program",
+        )
+        section = Section.objects.create(
+            tenant=self.tenant, campus=self.campus, department=dept, program=program, code="HIDDEN", name="Hidden section",
+        )
+        offering = CourseOffering.objects.create(
+            tenant=self.tenant, campus=self.campus, department=dept, program=program, section=section,
+            academic_year=self.academic_year, term=self.term, course=self.course,
+        )
+        lookup = reverse("admin_portal:enrollment_filter_options")
+        for department_active in (True, False):
+            Department.objects.filter(pk=self.department.pk).update(is_active=department_active)
+            for kind, field, permitted, hidden in (
+                ("offering", "offering_id", self.offering, offering), ("section", "section_id", self.section, section),
+            ):
+                rows = self.client.get(lookup, {"kind": kind}).json()["results"]
+                self.assertEqual([row["id"] for row in rows], [permitted.pk] if department_active else [])
+                rejected = self.client.get(reverse("admin_portal:enrollment_list"), {"apply_filters": "1", field: hidden.pk})
+                self.assertNotIn(f"selected_{kind}_label", rejected.context)
+                self.assertNotIn("status_summary", rejected.context)
 
-        offering_ids = set(response.context["offerings"].values_list("id", flat=True))
-        self.assertEqual(offering_ids, {self.offering.id})
+    def test_enrollment_options_reject_foreign_tenant_ids_even_for_superuser_in_selected_tenant(self):
+        tenant = Tenant.objects.create(code="ENR-FOREIGN", name="Foreign tenant")
+        campus = Campus.objects.create(tenant=tenant, code="FOREIGN", name="Foreign campus")
+        department = Department.objects.create(tenant=tenant, campus=campus, code="FOREIGN", name="Foreign department")
+        program = Program.objects.create(tenant=tenant, campus=campus, department=department, code="FOREIGN", name="Foreign")
+        section = Section.objects.create(
+            tenant=tenant, campus=campus, department=department, program=program, code="FOREIGN", name="Foreign section",
+        )
+        year = AcademicYear.objects.create(
+            tenant=tenant, code="AY2526", name="Foreign AY", start_date=date(2025, 6, 1), end_date=date(2026, 5, 31),
+        )
+        term = Term.objects.create(tenant=tenant, academic_year=year, code="1ST", name="Foreign term")
+        course = Course.objects.create(tenant=tenant, code="FOREIGN", title="Foreign course")
+        offering = CourseOffering.objects.create(
+            tenant=tenant, campus=campus, department=department, program=program, section=section,
+            academic_year=year, term=term, course=course,
+        )
+        self.client.force_login(self.super_admin)
+        for kind, field, foreign in (("offering", "offering_id", offering), ("section", "section_id", section)):
+            response = self.client.get(reverse("admin_portal:enrollment_filter_options"), {"kind": kind, field: foreign.pk})
+            self.assertEqual(response.json(), {"results": [], "more": False})
+            response = self.client.get(reverse("admin_portal:enrollment_list"), {"apply_filters": "1", field: foreign.pk})
+            self.assertTrue(response.context["filter_error"])
+            self.assertNotIn(f"selected_{kind}_label", response.context)
+            self.assertNotIn("status_summary", response.context)
 
     def test_enrollment_list_offering_dropdown_preserves_filters(self):
         second_course = Course.objects.create(
@@ -1996,19 +2267,13 @@ class EnrollmentScopeOptimizationTests(TestCase):
         )
         self.client.force_login(self.campus_admin)
 
-        unfiltered_response = self.client.get(reverse("admin_portal:enrollment_list"))
-        unfiltered_ids = set(unfiltered_response.context["offerings"].values_list("id", flat=True))
-
-        filtered_response = self.client.get(
-            reverse("admin_portal:enrollment_list"),
-            {
-                "academic_year_id": self.academic_year.id,
-                "term_id": self.term.id,
-                "section_id": self.section.id,
-                "course_id": self.course.id,
-            },
-        )
-        filtered_ids = set(filtered_response.context["offerings"].values_list("id", flat=True))
-
-        self.assertEqual(unfiltered_ids, {self.offering.id, second_offering.id})
-        self.assertEqual(filtered_ids, {self.offering.id})
+        url = reverse("admin_portal:enrollment_filter_options")
+        ids = {"academic_year_id": self.academic_year.id, "term_id": self.term.id,
+               "section_id": self.section.id, "course_id": self.course.id}
+        self.assertEqual({row["id"] for row in self.client.get(url).json()["results"]}, {self.offering.id, second_offering.id})
+        self.assertEqual([row["id"] for row in self.client.get(url, ids).json()["results"]], [self.offering.id])
+        loaded = self.client.get(reverse("admin_portal:enrollment_list"), {
+            **ids, "offering_id": self.offering.id, "apply_filters": "1",
+        })
+        self.assertIn(self.offering.course.code, loaded.context["selected_offering_label"])
+        self.assertEqual(loaded.context["selected_section_label"], self.section.code)

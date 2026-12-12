@@ -401,6 +401,16 @@
     </button>
     <div id="feature-card-faculty-assignment" class="collapse">
     <div class="card-body">
+      <div class="form-check mb-3">
+        {{ form.faculty_account_review_enabled }}
+        <label class="form-check-label" for="{{ form.faculty_account_review_enabled.id_for_label }}">{{ form.faculty_account_review_enabled.label }}</label>
+        <div class="form-text">{{ form.faculty_account_review_enabled.help_text }}</div>
+      </div>
+      <div class="form-check mb-3">
+        {{ form.faculty_assignment_acceptance_analytics_enabled }}
+        <label class="form-check-label" for="{{ form.faculty_assignment_acceptance_analytics_enabled.id_for_label }}">{{ form.faculty_assignment_acceptance_analytics_enabled.label }}</label>
+        <div class="form-text">{{ form.faculty_assignment_acceptance_analytics_enabled.help_text }}</div>
+      </div>
       <div class="form-check form-switch mb-3">
         {{ form.faculty_assignment_reminders_enabled }}
         <label class="form-check-label" for="{{ form.faculty_assignment_reminders_enabled.id_for_label }}">
