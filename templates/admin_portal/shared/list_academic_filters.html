@@ -1,13 +1,15 @@
-<div class="col-md-2">
-  <select class="form-select" name="academic_year_id" aria-label="Academic year">
+<div class="{% if enrollment_layout %}col-12 col-sm-6 col-lg-3{% else %}col-md-2{% endif %}">
+  {% if enrollment_layout %}<label class="form-label small mb-1" for="enrollment-academic-year">Academic year</label>{% endif %}
+  <select class="form-select" name="academic_year_id" aria-label="Academic year"{% if enrollment_layout %} id="enrollment-academic-year"{% endif %}>
     <option value="">All Academic Years</option>
     {% for year in academic_years %}
       <option value="{{ year.pk }}" {% if year.pk|stringformat:"s" == academic_year_id %}selected{% endif %}>{% if scope_tenants|length > 1 %}{{ year.tenant.code }} / {% endif %}{{ year.code }}{% if year.name %} - {{ year.name }}{% endif %}</option>
     {% endfor %}
   </select>
 </div>
-<div class="col-md-2">
-  <select class="form-select" name="term_id" aria-label="Term">
+<div class="{% if enrollment_layout %}col-12 col-sm-6 col-lg-3{% else %}col-md-2{% endif %}">
+  {% if enrollment_layout %}<label class="form-label small mb-1" for="enrollment-term">Term</label>{% endif %}
+  <select class="form-select" name="term_id" aria-label="Term"{% if enrollment_layout %} id="enrollment-term"{% endif %}>
     <option value="">All Terms</option>
     {% for term in terms %}
       {% if not academic_year_id or term.academic_year_id|stringformat:"s" == academic_year_id %}

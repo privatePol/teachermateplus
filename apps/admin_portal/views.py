@@ -9044,7 +9044,12 @@ def offering_list_view(request):
     if applied and not context["filter_error"]:
         queryset = _filter_offering_list_queryset(request, AdminScopeService.scoped_course_offerings_for_list(request))
         if unassigned:
-            queryset = queryset.filter(~Exists(FacultyAssignment.objects.filter(offering_id=OuterRef("pk"), is_active=True)))
+            queryset = queryset.filter(
+                ~Exists(FacultyAssignment.objects.filter(offering_id=OuterRef("pk"), is_active=True)),
+                Exists(Enrollment.objects.filter(
+                    course_offering_id=OuterRef("pk"), is_active=True, enrollment_status=Enrollment.Status.ACTIVE,
+                )),
+            )
         queryset = queryset.order_by(
             "campus__name", "campus__code", "term__sequence_no", "term__name",
             "section__name", "section__code", "course__title", "course__code", "id",
@@ -9084,6 +9089,9 @@ def offering_unassigned_print_view(request):
         offering_id=OuterRef("pk"),
         is_active=True,
     )
+    report_filters = {"has_active_faculty": False}
+    if request.GET.get("unassigned") == "1":
+        report_filters["enrolled_count__gt"] = 0
     report_rows = list(
         _filter_offering_list_queryset(
             request,
@@ -9100,7 +9108,7 @@ def offering_unassigned_print_view(request):
                 distinct=True,
             ),
         )
-        .filter(has_active_faculty=False)
+        .filter(**report_filters)
         .select_related("tenant", "campus", "academic_year", "term", "course", "section")
         .order_by("course__title", "course__code", "section__code", "id")
     )

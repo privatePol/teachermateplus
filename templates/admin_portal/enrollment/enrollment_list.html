@@ -54,62 +54,77 @@
     </div>
   </div>
 </div>
-<form method="get" class="row g-2 mb-3" data-list-filters data-options-url="{% url 'admin_portal:enrollment_filter_options' %}">
-  <input type="hidden" name="apply_filters" value="1">
-  <div class="col-md-2">
-    <select class="form-select" name="campus_id">
-      <option value="">All Campuses</option>
-      {% for c in scope_campuses %}
-        <option value="{{ c.id }}" {% if c.id|stringformat:'s' == campus_id %}selected{% endif %}>{{ c.code }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  {% include "admin_portal/shared/list_academic_filters.html" %}
-  <div class="col-md-4" data-lookup="section">
-    <label class="form-label small mb-1" for="lookup-section">Find sections</label>
-    <div class="input-group mb-1">
-      <input class="form-control" type="search" id="lookup-section" placeholder="Section code or name" data-lookup-search>
-      <button class="btn btn-outline-secondary" type="button" data-lookup-button>Find</button>
+<form method="get" class="card border-0 shadow-sm mb-3" data-list-filters data-options-url="{% url 'admin_portal:enrollment_filter_options' %}">
+  <div class="card-body p-3">
+    <input type="hidden" name="apply_filters" value="1">
+    <div class="row g-2 mb-3">
+      <div class="col-12 col-sm-6 col-lg-3">
+        <label class="form-label small mb-1" for="enrollment-campus_id">Campus</label>
+        <select class="form-select" name="campus_id" id="enrollment-campus_id">
+          <option value="">All Campuses</option>
+          {% for c in scope_campuses %}
+            <option value="{{ c.id }}" {% if c.id|stringformat:'s' == campus_id %}selected{% endif %}>{{ c.code }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% include "admin_portal/shared/list_academic_filters.html" with enrollment_layout=True %}
+      <div class="col-12 col-sm-6 col-lg-3">
+        <label class="form-label small mb-1" for="enrollment-course_id">Course</label>
+        <select class="form-select" name="course_id" id="enrollment-course_id">
+          <option value="">All Courses</option>
+          {% for c in courses %}
+            <option value="{{ c.id }}" {% if c.id|stringformat:'s' == course_id %}selected{% endif %}>{{ c.code }} - {{ c.title }}</option>
+          {% endfor %}
+        </select>
+      </div>
     </div>
-    <select class="form-select" name="section_id" aria-label="Section">
-      <option value="">All sections</option>
-      {% if selected_section_label %}<option value="{{ section_id }}" selected>{{ selected_section_label }}</option>{% endif %}
-    </select>
-    <span class="form-text" role="status" data-lookup-status></span>
-  </div>
-  <div class="col-md-3">
-    <select class="form-select" name="course_id">
-      <option value="">All Courses</option>
-      {% for c in courses %}
-        <option value="{{ c.id }}" {% if c.id|stringformat:'s' == course_id %}selected{% endif %}>{{ c.code }} - {{ c.title }}</option>
-      {% endfor %}
-    </select>
-  </div>
-
-  <div class="col-md-4" data-lookup="offering">
-    <label class="form-label small mb-1" for="lookup-offering">Find offerings</label>
-    <div class="input-group mb-1">
-      <input class="form-control" type="search" id="lookup-offering" placeholder="Course or section" data-lookup-search>
-      <button class="btn btn-outline-secondary" type="button" data-lookup-button>Find</button>
+    <div class="row g-2 mb-3">
+      <div class="col-12 col-md-6" data-lookup="section">
+        <label class="form-label small mb-1" for="lookup-section">Find sections</label>
+        <div class="input-group mb-1">
+          <input class="form-control" type="search" id="lookup-section" placeholder="Section code or name" data-lookup-search>
+          <button class="btn btn-outline-secondary" type="button" data-lookup-button aria-label="Find sections">Find</button>
+        </div>
+        <select class="form-select" name="section_id" aria-label="Selected section">
+          <option value="">All sections</option>
+          {% if selected_section_label %}<option value="{{ section_id }}" selected>{{ selected_section_label }}</option>{% endif %}
+        </select>
+        <span class="form-text" role="status" data-lookup-status></span>
+      </div>
+      <div class="col-12 col-md-6" data-lookup="offering">
+        <label class="form-label small mb-1" for="lookup-offering">Find offerings</label>
+        <div class="input-group mb-1">
+          <input class="form-control" type="search" id="lookup-offering" placeholder="Course or section" data-lookup-search>
+          <button class="btn btn-outline-secondary" type="button" data-lookup-button aria-label="Find offerings">Find</button>
+        </div>
+        <select class="form-select" name="offering_id" aria-label="Selected offering">
+          <option value="">All offerings</option>
+          {% if selected_offering_label %}<option value="{{ offering_id }}" selected>{{ selected_offering_label }}</option>{% endif %}
+        </select>
+        <span class="form-text" role="status" data-lookup-status></span>
+      </div>
     </div>
-    <select class="form-select" name="offering_id" aria-label="Offering">
-      <option value="">All offerings</option>
-      {% if selected_offering_label %}<option value="{{ offering_id }}" selected>{{ selected_offering_label }}</option>{% endif %}
-    </select>
-    <span class="form-text" role="status" data-lookup-status></span>
+    <div class="row g-2 align-items-end">
+      <div class="col-12 col-sm">
+        <label class="form-label small mb-1" for="enrollment-query">Search records</label>
+        <input class="form-control" id="enrollment-query" name="q" value="{{ q }}" placeholder="Student / course / section">
+      </div>
+      <div class="col-12 col-sm-4 col-lg-3">
+        <label class="form-label small mb-1" for="enrollment-status">Status</label>
+        <select class="form-select" name="status" id="enrollment-status">
+          <option value="">All Status</option>
+          <option value="ACTIVE" {% if status == "ACTIVE" %}selected{% endif %}>ACTIVE</option>
+          <option value="DRP" {% if status == "DRP" %}selected{% endif %}>DRP</option>
+          <option value="W" {% if status == "W" %}selected{% endif %}>W</option>
+          <option value="INC" {% if status == "INC" %}selected{% endif %}>INC</option>
+        </select>
+      </div>
+      <div class="col-12 col-lg-auto d-flex gap-2">
+        <button type="submit" class="btn btn-primary">Filter</button>
+        <a class="btn btn-outline-secondary" href="{% url 'admin_portal:enrollment_list' %}">Reset</a>
+      </div>
+    </div>
   </div>
-  <div class="col-md-2">
-    <select class="form-select" name="status">
-      <option value="">All Status</option>
-      <option value="ACTIVE" {% if status == "ACTIVE" %}selected{% endif %}>ACTIVE</option>
-      <option value="DRP" {% if status == "DRP" %}selected{% endif %}>DRP</option>
-      <option value="W" {% if status == "W" %}selected{% endif %}>W</option>
-      <option value="INC" {% if status == "INC" %}selected{% endif %}>INC</option>
-    </select>
-  </div>
-  <div class="col-md-4"><input class="form-control" name="q" value="{{ q }}" placeholder="Student / course / section"></div>
-  <div class="col-md-1"><button class="btn btn-outline-secondary w-100">Filter</button></div>
-  <div class="col-md-1"><a class="btn btn-outline-dark w-100" href="{% url 'admin_portal:enrollment_list' %}">Reset</a></div>
 </form>
 {% if filter_error %}
   <div class="alert alert-warning" role="alert">{{ filter_error }}</div>

@@ -1,3 +1,10 @@
+## 2026-12-12 - Enrollment filters and unassigned offerings
+
+- Candidate: feat/admin-portal-consolidated-improvements, HEAD 2111ef69b70878ef2ce6ab061d011b14ac85c1ee, isolated TMP-Admin-Portal-Consolidated-Improvements worktree. Both remote refs matched at preflight.
+- Relabeled and grouped Enrollment controls in enrollment_list.html and shared/list_academic_filters.html. Refined checked unassigned list and print filtering in views.py with coverage in tests_offering_list.py. Updated Admin guide, change log, context and handoff.
+- Validation: 28 focused Django tests passed in OfferingListEnhancementTests and EnrollmentScopeOptimizationTests. Headless Edge passed at 1440 and 390 px against the real Django enrollment and offering routes, with actual section/offering lookups, form submit, retained selection, Reset and checked results. Django check, migration drift, read-only plan and Git whitespace passed.
+- No migration required or applied. Existing enrollment_table.html status entry is metadata only. Changes are unstaged. Original DEB worktree was preserved. Next: selective staging when authorized, then follow the Staging acceptance release sequence.
+
 ## 2026-12-12 - Final Admin Dashboard refinement
 
 - Candidate: D:\codex-worktrees\TMP-Admin-Portal-Consolidated-Improvements, feat/admin-portal-consolidated-improvements, HEAD 737abea19d2b34a5ee9dc4b42bc06de65591ded2. Remote feature matched HEAD and remote main matched 3a13a2e98cd9224a67ece5b267847ac3276443fd at preflight. Changes are unstaged.

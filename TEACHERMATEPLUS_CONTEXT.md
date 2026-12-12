@@ -1,3 +1,8 @@
+## Enrollment filters and unassigned offerings (2026-12-12)
+
+- Enrollment retains deferred results until Filter, scoped section/offering lookups, and status counts. Filter controls are grouped with responsive layout.
+- Checking Unassigned restricts the Course Offerings list before pagination using exact-offering active enrollment existence. The checked print report uses the same positive enrollment criterion and retains its existing active offering scope. Standalone print without the checkbox retains its prior behavior.
+
 ## Final Admin Dashboard refinement (2026-12-12)
 
 - Users, Faculty for Deactivation, and Faculty Assignment Acceptance show all authorized campuses within the selected tenant by default. Users count an existing scoped account once per campus through its default campus or an explicit campus role. Other dashboard widgets retain their selected campus behavior.

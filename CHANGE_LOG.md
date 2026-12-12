@@ -1,3 +1,8 @@
+## 2026-12-12 - Enrollment filters and unassigned offerings
+
+- Group Enrollment filters into labeled academic selectors, paired lookup controls, and record search and actions.
+- When Unassigned is checked, show and print only offerings with active enrollments and no active faculty assignment.
+
 ## 2026-12-12 - Final Admin Dashboard refinement
 
 - Stretch summary cards to the tallest card in the row. Show deduplicated campus user counts and campus links for faculty deactivation recommendations and assignment acceptance.
