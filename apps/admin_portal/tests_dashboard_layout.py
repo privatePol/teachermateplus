@@ -688,7 +688,59 @@ class FacultyDashboardReportingTests(TestCase):
 
     def poll(self, token, *, details=False, **params):
         name = "assignment_acceptance_details" if details else "assignment_acceptance_summary"
-        return self.client.get(reverse("admin_portal:" + name), {"scope_token": token, **params})
+        query = {"scope_token": token, "campus_scope": "authorized"}
+        if details:
+            query["campus_id"] = self.campus.pk
+        return self.client.get(reverse("admin_portal:" + name), {**query, **params})
+
+    def test_dashboard_defaults_to_authorized_campus_cards_and_counts_users_once(self):
+        second, _, _ = self.multi_campus_cml()
+        foreign_tenant = Tenant.objects.create(code="DASH-FOREIGN", name="Foreign")
+        foreign = Campus.objects.create(tenant=foreign_tenant, code="FOREIGN", name="Foreign campus")
+        before = self.dashboard()
+        counts = {row["id"]: row["count"] for row in before.context["stats"]["user_campuses"]}
+        self.assertEqual(set(counts), {self.campus.pk, second.pk})
+        self.assertNotIn("users", before.context["stats"])
+        for section in ("faculty_account_review", "assignment_acceptance"):
+            self.assertEqual({row["id"] for row in before.context[section]["campuses"]}, set(counts))
+
+        shared = self.faculty("dashboard-campus-membership")
+        second_role = Role.objects.create(code="DASH-COUNT", name="Dashboard count fixture")
+        UserRole.objects.create(user=shared, role=second_role, tenant=self.tenant, campus=self.campus)
+        UserRole.objects.create(user=shared, role=second_role, tenant=self.tenant, campus=second)
+        User.objects.create_user(
+            username="foreign-campus-account", email="foreign-campus@example.test",
+            default_tenant=foreign_tenant, default_campus=foreign,
+        )
+        counts_after = {row["id"]: row["count"] for row in self.dashboard().context["stats"]["user_campuses"]}
+        self.assertEqual(counts_after, {campus_id: count + 1 for campus_id, count in counts.items()})
+        self.assertEqual(self.client.session[ScopeService.SESSION_CAMPUS_KEY], self.campus.pk)
+
+        UserPermission.objects.create(
+            user=self.admin_user, permission=Permission.objects.get(code="users.read"),
+            tenant=self.tenant, campus=second, grant_type="DENY",
+        )
+        denied = self.dashboard()
+        self.assertEqual([row["id"] for row in denied.context["stats"]["user_campuses"]], [self.campus.pk])
+        self.assertEqual([row["id"] for row in denied.context["faculty_account_review"]["campuses"]], [self.campus.pk])
+
+    def test_empty_campus_drawers_and_failed_scope_requests_return_explicit_responses(self):
+        self.multi_campus_cml()
+        empty = Campus.objects.create(tenant=self.tenant, code="EMPTY", name="Empty campus")
+        response = self.dashboard()
+        token = response.context["assignment_acceptance_token"]
+        account = self.client.get(reverse("admin_portal:faculty_account_review_details"), {
+            "campus_id": empty.pk, "campus_scope": "authorized",
+        })
+        self.assertContains(account, "Empty campus")
+        self.assertContains(account, "No faculty accounts qualify for review")
+        acceptance = self.poll(token, details=True, campus_id=empty.pk)
+        self.assertContains(acceptance, "Empty campus")
+        self.assertContains(acceptance, "No eligible faculty assignments")
+        failed = self.poll("invalid-token", details=True, campus_id=empty.pk)
+        self.assertEqual(failed.status_code, 409)
+        self.assertEqual(failed.json(), {"error": "scope_changed"})
+        self.assertEqual(self.poll(token, details=True, campus_id="").status_code, 403)
 
     def test_accounts_require_no_current_load_and_protect_other_responsibilities(self):
         campus, _, other = self.multi_campus_cml()
@@ -906,7 +958,7 @@ class FacultyDashboardReportingTests(TestCase):
         drawer = self.poll(token, details=True, **params)
         self.assertEqual(
             {row["faculty_user_id"]: (row["accepted"], row["outstanding"]) for row in drawer.context["page_obj"]},
-            {pending.pk: (0, 1), self.faculty_user.pk: (1, 1)},
+            {pending.pk: (0, 1), self.faculty_user.pk: (1, 1), completed.pk: (1, 0)},
         )
         request = dashboard.wsgi_request
         self.assertFalse(AdminScopeService.scoped_faculty_assignments(request).filter(offering=unprogrammed).exists())
@@ -945,7 +997,10 @@ class FacultyDashboardReportingTests(TestCase):
         detail = self.poll(token, details=True)
         self.assertEqual(detail.status_code, 200)
         rows = list(detail.context["page_obj"])
-        self.assertEqual(len(rows), 5)
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(sum(row["outstanding"] == 0 for row in rows), summary["campuses"][0]["complete"])
+        for column in ("Faculty Member", "Accepted", "Not Yet Accepted"):
+            self.assertContains(detail, f'<th scope="col">{column}</th>', html=True)
         row = next(row for row in rows if row["faculty_user_id"] == partial.pk)
         self.assertEqual((row["accepted"], row["outstanding"]), (1, 1))
         pending.refresh_from_db()
@@ -962,11 +1017,15 @@ class FacultyDashboardReportingTests(TestCase):
                          [(self.campus.code, 1, 1), (campus.code, 1, 2)])
         token = response.context["assignment_acceptance_token"]
         details = self.poll(token, details=True, campus_scope="authorized", campus_id=campus.pk)
-        self.assertEqual([(row["campus_code"], row["faculty_user_id"]) for row in details.context["page_obj"]],
-                         [(campus.code, self.faculty_user.id)])
-        self.assertContains(
-            self.poll(token, details=True, campus_scope="authorized", campus_id=self.campus.pk),
-            "No outstanding assignment acceptance",
+        self.assertEqual(details.context["campus"]["id"], campus.pk)
+        self.assertEqual(
+            {row["faculty_user_id"]: row["outstanding"] for row in details.context["page_obj"]},
+            {other.faculty_requester_id: 0, self.faculty_user.id: 1},
+        )
+        selected = self.poll(token, details=True, campus_id=self.campus.pk)
+        self.assertEqual(
+            [(row["faculty_user_id"], row["outstanding"]) for row in selected.context["page_obj"]],
+            [(self.faculty_user.id, 0)],
         )
         self.assertEqual(self.poll(token, details=True, campus_scope="authorized", campus_id="invalid").status_code, 403)
 
@@ -1003,7 +1062,7 @@ class FacultyDashboardReportingTests(TestCase):
         for key in self.flags:
             SystemSettingService.set(key, False, tenant_id=self.tenant.pk, value_type="BOOL")
         response = self.dashboard()
-        self.assertNotContains(response, "FACULTY ACCOUNTS THAT SHOULD BE DISABLED")
+        self.assertNotContains(response, 'id="faculty-account-review"')
         self.assertNotContains(response, 'id="assignment-acceptance"')
         self.assertEqual(self.poll("invalid").status_code, 403)
 

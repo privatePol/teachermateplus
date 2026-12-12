@@ -1,3 +1,12 @@
+## 2026-12-12 - Final Admin Dashboard refinement
+
+- Candidate: D:\codex-worktrees\TMP-Admin-Portal-Consolidated-Improvements, feat/admin-portal-consolidated-improvements, HEAD 737abea19d2b34a5ee9dc4b42bc06de65591ded2. Remote feature matched HEAD and remote main matched 3a13a2e98cd9224a67ece5b267847ac3276443fd at preflight. Changes are unstaged.
+- Completed UI-05 through UI-09: equal summary heights, deduplicated campus user metrics, default authorized campus cards, campus drawer links, full eligible acceptance detail, and visible drawer states. Existing scope, flags, recommendations, and assignment calculations are preserved.
+- Changed dashboard.py, views.py, tests_dashboard_layout.py, dashboard.js, dashboard.html, the two assignment acceptance partials, guide.html, CHANGE_LOG.md, TEACHERMATEPLUS_CONTEXT.md and HANDOFF.md.
+- Reproduced approved-baseline blanking against the real endpoint: invalid scope token returned 409, the old client emptied the drawer then closed it. Fixed client shows an error in the open drawer while invalidating stale results. Staging lacked a response trace, so its exact trigger remains unverified.
+- Validation: 15 focused tests passed on disposable SQLite and one new test passed after adding the missing fixture email (16 distinct). Headless Edge at 1440/390 px used Django-rendered pages and actual test-client endpoints for populated, empty and 409 results. Verified equal summary heights, three columns, X/Escape/focus, fresh counts, and the settings layout. Django system check, migration drift, baseline plan, JS syntax and diff checks passed. No schema changes or normal migrations. Enrollment table metadata entry has no content diff.
+- Next: prepare the exact diff for selective commit when authorized, push the feature branch, deploy to Staging, and obtain successful smoke testing and functional acceptance before any separately authorized main promotion and Production deployment. Preserve earlier unresolved items and the original DEB worktree.
+
 ## 2026-12-12 - Admin Portal UI polish
 
 - Candidate: D:\codex-worktrees\TMP-Admin-Portal-Consolidated-Improvements, feat/admin-portal-consolidated-improvements, HEAD 3a13a2e98cd9224a67ece5b267847ac3276443fd. Both remote branches matched this baseline at preflight. Changes are unstaged. The enrollment_table.html status entry is preexisting cached metadata and has no content difference.

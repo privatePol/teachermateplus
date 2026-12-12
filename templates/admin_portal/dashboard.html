@@ -6,19 +6,38 @@
 <style>
   .admin-dashboard { display: grid; gap: .85rem; max-width: 1360px; margin: 0 auto; }
   .dashboard-summary, .dashboard-columns, .dashboard-column, .dashboard-queue-stack { display: grid; gap: .85rem; min-width: 0; }
-  .dashboard-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .dashboard-summary.has-account-review { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dashboard-summary { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+  @media (min-width: 576px) {
+    .dashboard-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (min-width: 1200px) {
+    .dashboard-summary { grid-template-columns: repeat(var(--summary-columns, 2), minmax(0, 1fr)); }
+  }
+  .dashboard-summary .card-body { container-type: inline-size; }
   .dashboard-summary .metric-label { overflow-wrap: anywhere; }
-  @media (max-width: 991.98px) {
-    .dashboard-summary.has-account-review { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-campus-grid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: .35rem;
   }
-  .dashboard-campus-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .45rem; }
+  #assignment-acceptance { container-type: inline-size; }
+  @container (max-width: 13.5rem) {
+    .dashboard-campus-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @container (max-width: 9rem) {
+    .dashboard-campus-grid { grid-template-columns: minmax(0, 1fr); }
+  }
   .dashboard-campus-card {
-    display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap;
-    padding: .45rem .65rem; border: 1px solid #c5d8ca; border-radius: .65rem; background: #f1f7f3; color: #214d35;
+    display: flex; align-items: center; justify-content: space-between; gap: .25rem;
+    padding: .4rem .35rem; border: 1px solid #c5d8ca; border-radius: .55rem; background: #f1f7f3; color: #214d35;
+    font-size: .8rem;
   }
-  .dashboard-campus-name { flex: 1 1 4rem; overflow-wrap: anywhere; }
-  .dashboard-campus-metric { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .dashboard-campus-name { overflow-wrap: anywhere; }
+  .dashboard-campus-link {
+    border: 0; padding: .15rem 0; background: transparent; color: #21543a; text-align: start;
+    text-decoration: underline; text-decoration-color: #708d7a; text-underline-offset: .15em;
+  }
+  .dashboard-campus-link:hover { color: #123b26; text-decoration-thickness: 2px; }
+  .dashboard-campus-link:focus-visible { outline: 2px solid #214d35; outline-offset: 2px; border-radius: .15rem; }
+  .dashboard-campus-metric { flex: 0 0 auto; font-weight: 700; font-variant-numeric: tabular-nums; }
   .dashboard-report-drawer {
     --bs-offcanvas-width: min(100vw, 38rem);
     --bs-offcanvas-color: #f6f8fc;
@@ -200,66 +219,62 @@
     </div>
   </div>
 
-  <div class="dashboard-summary{% if account_reporting %} has-account-review{% endif %}" aria-label="Scope summary">
-      <div>
-        <div class="metric-card">
-          <div class="card-body">
-            <div class="metric-label text-uppercase">Tenants</div>
-            <p class="metric-value">{{ stats.tenants }}</p>
-          </div>
-        </div>
+  <div class="dashboard-summary" style="--summary-columns: {% if account_reporting and stats.user_campuses %}4{% elif account_reporting or stats.user_campuses %}3{% else %}2{% endif %}" aria-label="Scope summary">
+    <div class="metric-card">
+      <div class="card-body">
+        <h3 class="metric-label">Tenants</h3>
+        <p class="metric-value">{{ stats.tenants }}</p>
       </div>
-      <div>
-        <div class="metric-card">
-          <div class="card-body">
-            <div class="metric-label text-uppercase">Campus</div>
-            <p class="metric-value">{{ stats.campuses }}</p>
-          </div>
-        </div>
+    </div>
+    <div class="metric-card">
+      <div class="card-body">
+        <h3 class="metric-label">Campus</h3>
+        <p class="metric-value">{{ stats.campuses }}</p>
       </div>
-      {% if has_users_read %}<div>
-        <div class="metric-card">
-          <div class="card-body">
-            <div class="metric-label text-uppercase">Users</div>
-            <p class="metric-value">{{ stats.users }}</p>
-          </div>
-        </div>
-      </div>{% endif %}
-      {% if account_reporting %}
-      <div class="metric-card" id="faculty-account-review"
-           data-details-url="{% url 'admin_portal:faculty_account_review_details' %}{% if account_reporting.all_campuses %}?campus_scope=authorized{% endif %}">
-        <div class="card-body">
-          <div class="metric-label text-uppercase">FACULTY ACCOUNTS THAT SHOULD BE DISABLED</div>
+    </div>
+    {% if stats.user_campuses %}
+    <div class="metric-card" id="dashboard-users">
+      <div class="card-body">
+        <h3 class="metric-label">Users</h3>
+        <ul class="dashboard-campus-grid list-unstyled mb-0">
+          {% for campus in stats.user_campuses %}
+            <li class="dashboard-campus-card" data-user-campus="{{ campus.id }}">
+              <span class="dashboard-campus-name">{{ campus.name }}</span>
+              <strong class="dashboard-campus-metric">{{ campus.count }}</strong>
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+    {% endif %}
+    {% if account_reporting %}
+    <div class="metric-card" id="faculty-account-review"
+         data-details-url="{% url 'admin_portal:faculty_account_review_details' %}?campus_scope=authorized">
+      <div class="card-body">
+        <div class="d-flex align-items-baseline justify-content-between gap-2 mb-1">
+          <h3 class="metric-label mb-0" data-drawer-return tabindex="-1">Faculty for Deactivation</h3>
           {% if faculty_account_review.configured %}
-            <p class="metric-value">{{ faculty_account_review.total }}</p>
-            <ul class="dashboard-campus-grid list-unstyled mb-2">
-              {% for campus in faculty_account_review.campuses %}
-                <li class="dashboard-campus-card">
-                  <span class="dashboard-campus-name">{{ campus.name }}</span>
-                  <button type="button" class="admin-action-pill dashboard-campus-metric" data-bs-toggle="offcanvas"
-                          data-bs-target="#faculty-account-review-drawer" aria-controls="faculty-account-review-drawer"
-                          data-campus-id="{{ campus.id }}" aria-label="{{ campus.count }} accounts for review at {{ campus.name }}">
-                    {{ campus.count }}
-                  </button>
-                </li>
-              {% endfor %}
-            </ul>
-          {% else %}
-            <p class="small mb-2">Unavailable. Configure the active AY and term.</p>
+            <p class="metric-value" aria-label="{{ faculty_account_review.total }} distinct accounts for review">{{ faculty_account_review.total }}</p>
           {% endif %}
-          <p class="small mb-0" data-account-status role="status"></p>
-          <p class="small">{{ account_reporting.scope_label }}{% if account_reporting.supervision_label %} &middot; {{ account_reporting.supervision_label }}{% endif %}</p>
-          <div class="d-flex flex-wrap gap-2">
-            <a class="admin-action-pill" href="{% url 'admin_portal:faculty_account_review' %}{% if account_reporting.all_campuses %}?campus_scope=authorized{% endif %}">View Report</a>
-            {% if account_reporting.all_campuses %}
-              <a class="admin-action-pill" href="{% url 'admin_portal:dashboard' %}">Selected Campus</a>
-            {% elif account_reporting.may_choose_all %}
-              <a class="admin-action-pill" href="?campus_scope=authorized">All Authorized Campuses</a>
-            {% endif %}
-          </div>
         </div>
+        {% if faculty_account_review.configured %}
+          <ul class="dashboard-campus-grid list-unstyled mb-1">
+            {% for campus in faculty_account_review.campuses %}
+              <li class="dashboard-campus-card">
+                <button type="button" class="dashboard-campus-name dashboard-campus-link" data-bs-toggle="offcanvas"
+                        data-bs-target="#faculty-account-review-drawer" aria-controls="faculty-account-review-drawer"
+                        data-campus-id="{{ campus.id }}" aria-label="Review {{ campus.count }} faculty accounts at {{ campus.name }}">{{ campus.name }}</button>
+                <strong class="dashboard-campus-metric">{{ campus.count }}</strong>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="small mb-1">Unavailable. Configure the active AY and term.</p>
+        {% endif %}
+        {% if account_reporting.supervision_label %}<p class="small mb-0">{{ account_reporting.supervision_label }}</p>{% endif %}
       </div>
-      {% endif %}
+    </div>
+    {% endif %}
   </div>
 
   <div class="dashboard-columns" aria-label="Dashboard details">
@@ -375,8 +390,8 @@
           <section id="assignment-acceptance" class="border-top mt-3 pt-3"
             data-refresh-url="{% url 'admin_portal:assignment_acceptance_summary' %}?scope_token={{ assignment_acceptance_token|urlencode }}{% if acceptance_reporting.all_campuses %}&amp;campus_scope=authorized{% endif %}"
             data-details-url="{% url 'admin_portal:assignment_acceptance_details' %}?scope_token={{ assignment_acceptance_token|urlencode }}{% if acceptance_reporting.all_campuses %}&amp;campus_scope=authorized{% endif %}">
-            <h4 class="text-uppercase">Faculty Assignment Acceptance</h4>
-            <p class="small">{{ acceptance_reporting.scope_label }}{% if acceptance_reporting.supervision_label %} &middot; {{ acceptance_reporting.supervision_label }}{% endif %}</p>
+            <h4 class="text-uppercase" data-drawer-return tabindex="-1">Faculty Assignment Acceptance</h4>
+            {% if acceptance_reporting.supervision_label %}<p class="small mb-2">{{ acceptance_reporting.supervision_label }}</p>{% endif %}
             <div data-acceptance-content>
               <ul class="dashboard-campus-grid list-unstyled mb-2" data-acceptance-counts{% if not assignment_acceptance.configured %} hidden{% endif %}>
                 {% for campus in assignment_acceptance.campuses %}
@@ -386,14 +401,6 @@
               <template data-acceptance-card>{% include "admin_portal/_assignment_acceptance_campus.html" %}</template>
               <p data-acceptance-unavailable{% if assignment_acceptance.configured %} hidden{% endif %}>Unavailable. Configure the active AY and term.</p>
               <time class="small d-block" data-acceptance-checked>Last checked {{ assignment_acceptance.checked_at }}</time>
-              <div class="d-flex flex-wrap gap-2 mt-2">
-                <button class="admin-action-pill" type="button" data-bs-toggle="offcanvas" data-bs-target="#assignment-acceptance-drawer" aria-controls="assignment-acceptance-drawer">View Report</button>
-                {% if acceptance_reporting.all_campuses %}
-                  <a class="admin-action-pill" href="{% url 'admin_portal:dashboard' %}#assignment-acceptance">Selected Campus</a>
-                {% elif acceptance_reporting.may_choose_all %}
-                  <a class="admin-action-pill" href="?campus_scope=authorized#assignment-acceptance">All Authorized Campuses</a>
-                {% endif %}
-              </div>
             </div>
             <p class="small mb-1" data-acceptance-status role="status"></p>
           </section>
@@ -532,20 +539,20 @@
 {% if account_reporting %}
 <div class="offcanvas offcanvas-end dashboard-report-drawer" tabindex="-1" id="faculty-account-review-drawer" aria-labelledby="faculty-account-review-title">
   <div class="offcanvas-header">
-    <h2 class="offcanvas-title h5" id="faculty-account-review-title">Faculty Accounts That Should Be Disabled</h2>
+    <h2 class="offcanvas-title h5" id="faculty-account-review-title">Faculty for Deactivation</h2>
     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close"></button>
   </div>
-  <div class="offcanvas-body" data-report-details aria-live="polite"></div>
+  <div class="offcanvas-body" data-report-details aria-live="polite"><p>Faculty details are not loaded yet.</p></div>
 </div>
 {% endif %}
 {% if acceptance_reporting %}
 <div class="offcanvas offcanvas-end dashboard-report-drawer" tabindex="-1" id="assignment-acceptance-drawer" aria-labelledby="assignment-acceptance-title">
   <div class="offcanvas-header">
-    <h2 class="offcanvas-title h5" id="assignment-acceptance-title">Outstanding Faculty Assignment Acceptance</h2>
+    <h2 class="offcanvas-title h5" id="assignment-acceptance-title">Faculty Assignment Acceptance</h2>
     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close"></button>
   </div>
-  <div class="offcanvas-body" data-report-details aria-live="polite"></div>
+  <div class="offcanvas-body" data-report-details aria-live="polite"><p>Faculty details are not loaded yet.</p></div>
 </div>
 {% endif %}
-<script src="{% static 'admin_portal/dashboard.js' %}" defer></script>
+<script src="{% static 'admin_portal/dashboard.js' %}?v=campus-drawers-2" defer></script>
 {% endblock %}

@@ -143,6 +143,7 @@ from .dashboard import (
     assignment_acceptance_summary,
     assignment_acceptance_token,
     faculty_account_review_summary,
+    authorized_dashboard_campuses,
     faculty_reporting_scope,
     logged_in_users as _dashboard_logged_in_users,
     request_queues as _dashboard_request_queues,
@@ -1688,15 +1689,25 @@ def dashboard_view(request):
     request._admin_dashboard_academic_scope = (current_tenant_id, active_academic_year, active_term)
     reopen_request_monitor = _dashboard_reopen_monitor(request, permissions=permissions, now=now)
     correction_queue, cml_queue = _dashboard_request_queues(request, permissions=permissions)
-    account_reporting = faculty_reporting_scope(request, account_review=True, selected_permissions=permissions)
-    acceptance_reporting = faculty_reporting_scope(request, selected_permissions=permissions)
+    account_reporting = faculty_reporting_scope(
+        request, account_review=True, selected_permissions=permissions, all_campuses=True,
+    )
+    acceptance_reporting = faculty_reporting_scope(request, selected_permissions=permissions, all_campuses=True)
+    scoped_users = _scoped_users_queryset(request)
+    user_campuses = authorized_dashboard_campuses(
+        request, {"admin_portal.access", "dashboard.read", "users.read"}, selected_permissions=permissions,
+    )
+    for campus in user_campuses:
+        campus["count"] = scoped_users.filter(
+            Q(default_campus_id=campus["id"]) | Q(user_roles__campus_id=campus["id"]),
+        ).order_by().values("pk").distinct().count()
 
 
     context = {
         "stats": {
             "tenants": AdminScopeService.active_scoped_tenants(request).count(),
             "campuses": AdminScopeService.active_scoped_campuses(request).count(),
-            "users": _scoped_users_queryset(request).count() if has_users_read else None,
+            "user_campuses": user_campuses,
         },
         "has_import_read": has_import_read,
         "has_users_read": has_users_read,

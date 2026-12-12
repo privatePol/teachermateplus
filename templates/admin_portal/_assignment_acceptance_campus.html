@@ -1,6 +1,6 @@
 <li class="dashboard-campus-card">
-  <span class="dashboard-campus-name" data-campus-name>{{ campus.name }}</span>
+  <button class="dashboard-campus-name dashboard-campus-link" type="button" data-bs-toggle="offcanvas"
+          data-bs-target="#assignment-acceptance-drawer" aria-controls="assignment-acceptance-drawer"
+          data-campus-name data-campus-id="{{ campus.id }}" aria-label="View faculty assignment acceptance at {{ campus.name }}">{{ campus.name }}</button>
   <strong class="dashboard-campus-metric" data-campus-metric>{{ campus.complete }}/{{ campus.total }}</strong>
-  <button class="admin-action-pill" type="button" data-bs-toggle="offcanvas" data-bs-target="#assignment-acceptance-drawer"
-          aria-controls="assignment-acceptance-drawer" data-campus-id="{{ campus.id }}" aria-label="View outstanding assignments at {{ campus.name }}">View</button>
 </li>

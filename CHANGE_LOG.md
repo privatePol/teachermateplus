@@ -1,3 +1,8 @@
+## 2026-12-12 - Final Admin Dashboard refinement
+
+- Stretch summary cards to the tallest card in the row. Show deduplicated campus user counts and campus links for faculty deactivation recommendations and assignment acceptance.
+- Keep loading, empty and rejected-scope messages visible in the drawers. Acceptance details include all eligible faculty and reconcile to the existing dashboard metric.
+
 ## 2026-12-12 - Admin Portal dashboard and settings polish
 
 - Show campus metrics as compact cards and open account review and outstanding acceptance details by campus. Details reuse established permissions, supervision scope, selectors and pagination.

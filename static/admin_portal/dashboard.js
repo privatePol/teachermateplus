@@ -28,7 +28,7 @@
       clearTimeout(timer);
       controller?.abort();
       clear(message);
-      onInvalidate();
+      onInvalidate(message);
     }
     async function refresh() {
       if (stopped || document.hidden || controller) return;
@@ -106,18 +106,27 @@
   const queueSections = queues ? [...queues.querySelectorAll('[data-queue]')].map(section => [section.dataset.queue, section]) : [];
   function reportDrawer(card, drawer, {loading, onInvalid}) {
     const details = drawer.querySelector('[data-report-details]');
-    let detailRequest, campusId;
-    function clearDetails() {
+    let detailRequest, trigger;
+    function cancelDetails() {
       detailRequest?.abort();
       detailRequest = undefined;
-      details.replaceChildren();
     }
-    function closeDetails() {
-      clearDetails();
-      bootstrap.Offcanvas.getInstance(drawer)?.hide();
+    function showState(message) {
+      const status = document.createElement('p');
+      status.textContent = message;
+      details.replaceChildren(status);
+      if (!trigger) return;
+      const campus = document.createElement('h3');
+      campus.className = 'h6';
+      campus.textContent = trigger.textContent.trim();
+      details.prepend(campus);
+    }
+    function invalidateDetails(message) {
+      cancelDetails();
+      showState(message);
     }
     async function loadDetails(page = 1) {
-      clearDetails();
+      cancelDetails();
       if (initialScope !== readScope()) {
         onInvalid('Scope changed. Reload the dashboard to continue.');
         return;
@@ -125,8 +134,8 @@
       const current = detailRequest = new AbortController();
       const url = new URL(card.dataset.detailsUrl, window.location.href);
       url.searchParams.set('page', page);
-      if (campusId) url.searchParams.set('campus_id', campusId);
-      details.textContent = loading;
+      url.searchParams.set('campus_id', trigger?.dataset.campusId || '');
+      showState(loading);
       const timeout = setTimeout(() => current.abort(), 20000);
       try {
         const response = await fetch(url, {
@@ -142,33 +151,45 @@
           throw new Error('Details unavailable');
         }
         const html = await response.text();
-        if (detailRequest === current && initialScope === readScope()) {
-          details.innerHTML = html;
-          if (page !== 1) {
-            details.tabIndex = -1;
-            details.focus();
-          }
+        if (detailRequest !== current) return;
+        if (initialScope !== readScope()) {
+          onInvalid('Scope changed. Reload the dashboard to continue.');
+          return;
+        }
+        if (!html.trim()) throw new Error('Empty details response');
+        details.innerHTML = html;
+        if (page !== 1) {
+          details.tabIndex = -1;
+          details.focus();
         }
       } catch (_) {
-        if (detailRequest === current) details.textContent = 'Details unavailable. Close and reopen the drawer to retry.';
+        if (detailRequest === current) showState('Details unavailable. Close and reopen the drawer to retry.');
       } finally {
         clearTimeout(timeout);
         if (detailRequest === current) detailRequest = undefined;
       }
     }
     drawer.addEventListener('show.bs.offcanvas', event => {
-      campusId = event.relatedTarget?.dataset.campusId;
+      trigger = event.relatedTarget;
       loadDetails();
     });
-    drawer.addEventListener('hide.bs.offcanvas', clearDetails);
+    drawer.addEventListener('hide.bs.offcanvas', cancelDetails);
+    drawer.addEventListener('hidden.bs.offcanvas', () => {
+      if (trigger && !trigger.isConnected) card.querySelector('[data-drawer-return]')?.focus();
+      trigger = undefined;
+      showState('Faculty details are not loaded yet.');
+    });
     details.addEventListener('click', event => {
       const button = event.target.closest('[data-details-page]');
       if (button) loadDetails(button.dataset.detailsPage);
     });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) closeDetails();
+      if (document.hidden) {
+        invalidateDetails('Faculty details are not loaded yet.');
+        window.bootstrap?.Offcanvas.getInstance(drawer)?.hide();
+      }
     });
-    return closeDetails;
+    return invalidateDetails;
   }
   const acceptance = document.querySelector('#assignment-acceptance');
   if (acceptance) {
@@ -176,7 +197,7 @@
     const checked = acceptance.querySelector('[data-acceptance-checked]');
     const unavailable = acceptance.querySelector('[data-acceptance-unavailable]');
     const template = acceptance.querySelector('[data-acceptance-card]');
-    const closeDetails = reportDrawer(acceptance, document.querySelector('#assignment-acceptance-drawer'), {
+    const invalidateDetails = reportDrawer(acceptance, document.querySelector('#assignment-acceptance-drawer'), {
       loading: 'Loading outstanding assignments...',
       onInvalid: message => acceptancePoll.invalidate(message),
     });
@@ -199,7 +220,7 @@
           row.querySelector('[data-campus-name]').textContent = campus.name;
           row.querySelector('[data-campus-metric]').textContent = `${campus.complete}/${campus.total}`;
           button.dataset.campusId = campus.id;
-          button.setAttribute('aria-label', `View outstanding assignments at ${campus.name}`);
+          button.setAttribute('aria-label', `View faculty assignment acceptance at ${campus.name}`);
           return row;
         });
         if (!sameCampuses) counts.replaceChildren(...updated);
@@ -207,20 +228,17 @@
         unavailable.hidden = data.configured;
         checked.textContent = `Last checked ${data.checked_at}`;
       },
-      {period: 300000, retainOnFailure: true, onInvalidate: closeDetails, updatedText: 'Updates every five minutes.'},
+      {period: 300000, retainOnFailure: true, onInvalidate: invalidateDetails, updatedText: 'Updates every five minutes.'},
     );
   }
   const accounts = document.querySelector('#faculty-account-review');
-  const closeAccounts = accounts && reportDrawer(accounts, document.querySelector('#faculty-account-review-drawer'), {
+  const invalidateAccounts = accounts && reportDrawer(accounts, document.querySelector('#faculty-account-review-drawer'), {
     loading: 'Loading faculty accounts...',
-    onInvalid: message => {
-      accounts.querySelector('[data-account-status]').textContent = message;
-      closeAccounts();
-    },
+    onInvalid: message => invalidateAccounts(message),
   });
   function invalidate() {
     pollers.forEach(p => p.invalidate('Access or academic scope changed. Reload the dashboard to continue.'));
-    closeAccounts?.();
+    invalidateAccounts?.('Access or academic scope changed. Reload the dashboard to continue.');
   }
   document.addEventListener('visibilitychange', () => pollers.forEach(p => p.visibility()));
   window.addEventListener('focus', () => { if (!document.hidden) pollers.forEach(p => p.visibility()); });

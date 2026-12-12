@@ -1,3 +1,8 @@
+## Final Admin Dashboard refinement (2026-12-12)
+
+- Users, Faculty for Deactivation, and Faculty Assignment Acceptance show all authorized campuses within the selected tenant by default. Users count an existing scoped account once per campus through its default campus or an explicit campus role. Other dashboard widgets retain their selected campus behavior.
+- Both drawers use their existing authorization and eligibility checks. Acceptance details require a single authorized campus and show assignment-level accepted/outstanding counts for every eligible faculty member. The five-minute signed refresh and full faculty account report remain available.
+
 ## Admin Portal dashboard and feature settings (2026-12-12)
 
 - Faculty account review and assignment acceptance use campus cards. The account count opens the existing paginated candidate selector restricted to the requested authorized campus. The acceptance drawer validates its existing scope token before applying a campus filter. Dashboard drawer reads are uncached and cannot change the selected tenant or campus.

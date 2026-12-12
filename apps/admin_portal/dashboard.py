@@ -309,17 +309,9 @@ _FACULTY_REPORT_PERMISSIONS = {"admin_portal.access", "dashboard.read", "faculty
 _ACCEPTED = Q(response_status=FacultyAssignment.ResponseStatus.ACCEPTED, accepted_at__isnull=False)
 
 
-def faculty_reporting_scope(request, *, account_review=False, selected_permissions=None):
+def authorized_dashboard_campuses(request, required, *, selected_permissions=None):
     scope = getattr(request, "scope", {})
     tenant_id, selected_campus_id = scope.get("tenant_id"), scope.get("campus_id")
-    all_campuses = request.GET.get("campus_scope") == "authorized"
-    enabled = (
-        FeatureSettingsService.is_faculty_account_review_enabled if account_review
-        else FeatureSettingsService.is_faculty_assignment_acceptance_analytics_enabled
-    )
-    if not tenant_id or not enabled(tenant_id=tenant_id):
-        return None
-    required = _FACULTY_REPORT_PERMISSIONS | ({"users.read"} if account_review else set())
     campuses = Campus.objects.filter(
         tenant_id=tenant_id, tenant__is_active=True, is_active=True,
         pk__in=scope.get("campus_ids", []),
@@ -333,6 +325,22 @@ def faculty_reporting_scope(request, *, account_review=False, selected_permissio
             )
         if required <= permissions:
             allowed.append(campus)
+    return allowed
+
+
+def faculty_reporting_scope(request, *, account_review=False, selected_permissions=None, all_campuses=None):
+    scope = getattr(request, "scope", {})
+    tenant_id, selected_campus_id = scope.get("tenant_id"), scope.get("campus_id")
+    if all_campuses is None:
+        all_campuses = request.GET.get("campus_scope") == "authorized"
+    enabled = (
+        FeatureSettingsService.is_faculty_account_review_enabled if account_review
+        else FeatureSettingsService.is_faculty_assignment_acceptance_analytics_enabled
+    )
+    if not tenant_id or not enabled(tenant_id=tenant_id):
+        return None
+    required = _FACULTY_REPORT_PERMISSIONS | ({"users.read"} if account_review else set())
+    allowed = authorized_dashboard_campuses(request, required, selected_permissions=selected_permissions)
     visible = allowed if all_campuses else [campus for campus in allowed if campus["id"] == selected_campus_id]
     if not visible:
         return None
@@ -529,24 +537,22 @@ def assignment_acceptance_details_view(request):
     reporting, error = _acceptance_poll_scope(request)
     if error is not None:
         return error
-    campus_id = request.GET.get("campus_id")
-    if campus_id is not None:
-        reporting = _report_for_campus(reporting, campus_id)
-        if reporting is None:
-            return JsonResponse({"error": "campus_unavailable"}, status=403)
+    reporting = _report_for_campus(reporting, request.GET.get("campus_id"))
+    if reporting is None:
+        return JsonResponse({"error": "campus_unavailable"}, status=403)
     groups = _acceptance_groups(request, reporting)
     page = None
     if groups is not None:
-        incomplete = groups.filter(accepted__lt=F("assignments")).annotate(
-            campus_code=F("offering__campus__code"), first_name=F("faculty_user__first_name"),
+        faculty_rows = groups.annotate(
+            first_name=F("faculty_user__first_name"),
             middle_name=F("faculty_user__middle_name"), last_name=F("faculty_user__last_name"),
             username=F("faculty_user__username"), outstanding=F("assignments") - F("accepted"),
-        ).order_by("campus_code", "last_name", "first_name", "faculty_user_id")
-        page = Paginator(incomplete, 25).get_page(request.GET.get("page"))
+        ).order_by("last_name", "first_name", "faculty_user_id")
+        page = Paginator(faculty_rows, 25).get_page(request.GET.get("page"))
         for row in page:
             row["name"] = " ".join(row[key] for key in ("first_name", "middle_name", "last_name") if row[key]) or row["username"]
     if not persisted_poll_scope_matches(request):
         return JsonResponse({"error": "scope_changed"}, status=409)
     return render(request, "admin_portal/_assignment_acceptance_detail.html", {
-        "page_obj": page, "configured": groups is not None,
+        "campus": reporting["campuses"][0], "page_obj": page, "configured": groups is not None,
     })
