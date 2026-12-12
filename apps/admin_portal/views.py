@@ -5900,7 +5900,7 @@ def configurable_features_settings_view(request):
     context.update(_scope_context(request))
     from apps.accounts.login_control import LoginAccessService
     from apps.admin_portal.login_control_views import ClearanceLoginPolicyForm
-    context["clearance_login_policy_form"] = ClearanceLoginPolicyForm(initial={
+    context["clearance_login_policy_form"] = ClearanceLoginPolicyForm(auto_id="id_clearance_login_%s", initial={
         "enabled": LoginAccessService.automatic_enabled(tenant_id),
         "delay_days": LoginAccessService.automatic_delay_days(tenant_id),
     })

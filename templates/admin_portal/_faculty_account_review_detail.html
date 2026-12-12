@@ -1,0 +1,20 @@
+<h3 class="h6">{{ campus.name }}</h3>
+{% if not configured %}
+  <p>Unavailable. Configure the active AY and term to review accounts.</p>
+{% elif page_obj.object_list %}
+  <p>{{ page_obj.paginator.count }} accounts for IT/MIS review</p>
+  <ul class="list-unstyled">
+    {% for row in page_obj %}
+    <li class="border-bottom py-2 text-break"><strong>{{ row.name }}</strong><br>{{ row.email }}</li>
+    {% endfor %}
+  </ul>
+  {% if page_obj.has_other_pages %}
+    <nav aria-label="Faculty account pages" class="d-flex gap-2 align-items-center">
+      {% if page_obj.has_previous %}<button type="button" class="btn btn-sm btn-outline-light" data-details-page="{{ page_obj.previous_page_number }}">Previous</button>{% endif %}
+      <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+      {% if page_obj.has_next %}<button type="button" class="btn btn-sm btn-outline-light" data-details-page="{{ page_obj.next_page_number }}">Next</button>{% endif %}
+    </nav>
+  {% endif %}
+{% else %}
+  <p>No faculty accounts qualify for review in this campus.</p>
+{% endif %}

@@ -18,11 +18,17 @@ class LoginControlForm(forms.Form):
 
 
 class ClearanceLoginPolicyForm(forms.Form):
-    enabled = forms.BooleanField(required=False, label="Automatic Faculty Login Disabling")
+    enabled = forms.BooleanField(
+        required=False, label="Automatic Faculty Login Disabling",
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input", "form": "clearance-login-policy-form"}),
+    )
     delay_days = forms.IntegerField(
         min_value=1, initial=LoginAccessService.DEFAULT_DELAY_DAYS, label="Delay in days",
         help_text="Whole days (minimum 1, default 2). Each day is 24 elapsed hours. Changes apply to new clearance events only.",
-        widget=forms.NumberInput(attrs={"min": 1, "step": 1}),
+        widget=forms.NumberInput(attrs={
+            "min": 1, "step": 1, "class": "form-control w-auto mw-100",
+            "form": "clearance-login-policy-form",
+        }),
     )
 
     def clean_delay_days(self):

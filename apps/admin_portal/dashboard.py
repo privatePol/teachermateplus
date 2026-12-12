@@ -323,7 +323,7 @@ def faculty_reporting_scope(request, *, account_review=False, selected_permissio
     campuses = Campus.objects.filter(
         tenant_id=tenant_id, tenant__is_active=True, is_active=True,
         pk__in=scope.get("campus_ids", []),
-    ).order_by("code", "pk").values("id", "code")
+    ).order_by("code", "pk").values("id", "code", "name")
     allowed = []
     for campus in campuses:
         permissions = selected_permissions if campus["id"] == selected_campus_id else None
@@ -436,14 +436,27 @@ def faculty_account_review_summary(request, reporting):
     return {"configured": candidates is not None, "campuses": rows, "total": total}
 
 
+def _report_for_campus(reporting, campus_id):
+    for campus in reporting["campuses"]:
+        if str(campus["id"]) == campus_id:
+            return {**reporting, "campuses": [campus]}
+    return None
+
+
 @require_GET
 @never_cache
 @portal_required("ADMIN")
 @permission_required("dashboard.read")
-def faculty_account_review_view(request):
+def faculty_account_review_view(request, *, drawer=False):
+    if drawer and {"scope_tenant_id", "scope_campus_id"} & request.GET.keys():
+        return HttpResponseForbidden("Select campus scope from the dashboard.")
     reporting = faculty_reporting_scope(request, account_review=True)
     if reporting is None:
         return HttpResponseForbidden("Faculty account review is unavailable in this scope.")
+    if drawer:
+        reporting = _report_for_campus(reporting, request.GET.get("campus_id"))
+        if reporting is None:
+            return HttpResponseForbidden("This campus is unavailable in this scope.")
     candidates = _account_review_candidates(request, reporting)
     page = None
     if candidates is not None:
@@ -459,6 +472,13 @@ def faculty_account_review_view(request):
         for row in page:
             row["name"] = " ".join(row[key] for key in ("first_name", "middle_name", "last_name") if row[key]) or row["username"]
         page.querystring = "campus_scope=authorized" if reporting["all_campuses"] else ""
+    if drawer:
+        if not persisted_poll_scope_matches(request):
+            return JsonResponse({"error": "scope_changed"}, status=409)
+        return render(request, "admin_portal/_faculty_account_review_detail.html", {
+            "campus": reporting["campuses"][0], "page_obj": page,
+            "configured": candidates is not None,
+        })
     from .views import _scope_context
     return render(request, "admin_portal/faculty_account_review.html", {
         **_scope_context(request), "reporting": reporting, "page_obj": page,
@@ -509,6 +529,11 @@ def assignment_acceptance_details_view(request):
     reporting, error = _acceptance_poll_scope(request)
     if error is not None:
         return error
+    campus_id = request.GET.get("campus_id")
+    if campus_id is not None:
+        reporting = _report_for_campus(reporting, campus_id)
+        if reporting is None:
+            return JsonResponse({"error": "campus_unavailable"}, status=403)
     groups = _acceptance_groups(request, reporting)
     page = None
     if groups is not None:

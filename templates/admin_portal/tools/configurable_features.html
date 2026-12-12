@@ -7,18 +7,6 @@
 {% endblock %}
 
 {% block admin_content %}
-<div class="card border-0 shadow-sm mb-3" id="clearance-login-policy">
-  <div class="card-body">
-    <h2 class="h5">Automatic Faculty Login Disabling</h2>
-    <p>Default OFF for each tenant. When enabled, the first successful official clearance PDF for each faculty/campus/term starts a deadline after the configured whole days (minimum 1, default 2), each lasting 24 elapsed hours. Day changes apply to new events only. Previewing and reprinting do not move the deadline. Times display in Asia/Manila.</p>
-    <p>Continuing active/open loading in another campus or term (including the next term at this campus), or another active role, is recorded for MIS review in Audit Logs (CLEARANCE_LOGIN_EXCEPTION). Turning this off permanently cancels pending deadlines without restoring disabled logins. Re-enabling does not revive canceled deadlines or schedule PDFs first generated while OFF. Manual Enable/Disable Login remains available regardless of this policy.</p>
-    <form method="post" action="{% url 'admin_portal:clearance_login_policy' %}">
-      {% csrf_token %}
-      {{ clearance_login_policy_form.as_p }}
-      <button type="submit" class="btn btn-outline-primary">Save clearance login policy</button>
-    </form>
-  </div>
-</div>
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h2 class="h5 mb-0">{{ title }}</h2>
   <a href="javascript:history.back()" class="btn btn-sm btn-outline-secondary">Back</a>
@@ -31,6 +19,10 @@
 </form>
 {% endif %}
 
+<form id="clearance-login-policy-form" method="post" action="{% url 'admin_portal:clearance_login_policy' %}">
+  {% csrf_token %}
+</form>
+
 <form method="post" novalidate class="feature-settings-form">
   {% csrf_token %}
   {% if form.non_field_errors %}
@@ -42,71 +34,165 @@
     <button class="btn btn-outline-secondary btn-sm" type="button" id="collapse-all-settings">Collapse All</button>
   </div>
 
-  <div class="settings-card-grid">
-  <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-faculty-attendance" aria-expanded="false" aria-controls="feature-card-faculty-attendance"><strong>Faculty Attendance</strong><span class="toggle-indicator" aria-hidden="true">+</span></button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-faculty-attendance" aria-expanded="false" aria-controls="feature-card-faculty-attendance"><span class="settings-card-summary-title">Faculty Attendance</span><span class="settings-card-summary-text">Enable checker operations separately from faculty self-visibility.</span></button>
-    <div id="feature-card-faculty-attendance" class="collapse"><div class="card-body">
-      <div class="form-check form-switch mb-3">{{ form.faculty_attendance_enabled }}<label class="form-check-label" for="{{ form.faculty_attendance_enabled.id_for_label }}">{{ form.faculty_attendance_enabled.label }}</label><div class="form-text">{{ form.faculty_attendance_enabled.help_text }}</div></div>
-      <div class="form-check form-switch mb-3">{{ form.faculty_attendance_faculty_visibility_enabled }}<label class="form-check-label" for="{{ form.faculty_attendance_faculty_visibility_enabled.id_for_label }}">{{ form.faculty_attendance_faculty_visibility_enabled.label }}</label><div class="form-text">{{ form.faculty_attendance_faculty_visibility_enabled.help_text }}</div></div>
-    </div></div>
-  </div>
-  <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-quitizz" aria-expanded="false" aria-controls="feature-card-quitizz"><strong>QuiTizz</strong><span class="toggle-indicator" aria-hidden="true">+</span></button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-quitizz" aria-expanded="false" aria-controls="feature-card-quitizz"><span class="settings-card-summary-title">QuiTizz</span><span class="settings-card-summary-text">Faculty authoring and saved host sessions. Powered by TeacherMate+.</span></button>
-    <div id="feature-card-quitizz" class="collapse"><div class="card-body"><div class="form-check form-switch">
-      {{ form.quitizz_enabled }}<label class="form-check-label" for="{{ form.quitizz_enabled.id_for_label }}">{{ form.quitizz_enabled.label }}</label>
-      <div class="form-text">{{ form.quitizz_enabled.help_text }}</div>{{ form.quitizz_enabled.errors }}</div><div class="form-check form-switch mt-3">
-      {{ form.quitizz_automatic_enabled }}<label class="form-check-label" for="{{ form.quitizz_automatic_enabled.id_for_label }}">{{ form.quitizz_automatic_enabled.label }}</label>
-      <div class="form-text">{{ form.quitizz_automatic_enabled.help_text }}</div>{{ form.quitizz_automatic_enabled.errors }}
-    </div></div></div>
-  </div>
-  <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-departmental-exams" aria-expanded="false" aria-controls="feature-card-departmental-exams">
-      <strong>Departmental Exam Builder</strong><span class="toggle-indicator" aria-hidden="true">+</span>
+  <section class="settings-category mb-4" aria-labelledby="settings-academic">
+    <h3 class="h5 mb-3" id="settings-academic">Academic Management and Grading</h3>
+    <div class="settings-card-grid">
+  <div class="card border-0 shadow-sm settings-card settings-anchor-card is-collapsed" id="class-master-list-ownership-card">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-class-master-list" aria-expanded="false" aria-controls="feature-card-class-master-list">
+      <strong>Class Master List Ownership</strong>
+      <span class="toggle-indicator" aria-hidden="true">⌄</span>
     </button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-departmental-exams" aria-expanded="false" aria-controls="feature-card-departmental-exams">
-      <span class="settings-card-summary-title">Departmental Exam Builder</span><span class="settings-card-summary-text">Enable tenant-scoped examination-cycle management, grouped course administration, and Included/Exempt course control for authorized users.</span>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-class-master-list" aria-expanded="false" aria-controls="feature-card-class-master-list">
+      <span class="settings-card-summary-title">Class Master List Ownership</span>
+      <span class="settings-card-summary-text">Decide whether class roster maintenance stays admin-only or can be delegated per class during adjustment periods.</span>
     </button>
-    <div id="feature-card-departmental-exams" class="collapse"><div class="card-body"><div class="form-check form-switch mb-3">
-      {{ form.departmental_exam_builder_enabled }}
-      <label class="form-check-label" for="{{ form.departmental_exam_builder_enabled.id_for_label }}">{{ form.departmental_exam_builder_enabled.label }}</label>
-      <div class="form-text">{{ form.departmental_exam_builder_enabled.help_text }}</div>
-    </div><div class="form-check form-switch mb-3">
-      {{ form.contribution_deadline_reminder_enabled }}
-      <label class="form-check-label" for="{{ form.contribution_deadline_reminder_enabled.id_for_label }}">{{ form.contribution_deadline_reminder_enabled.label }}</label>
-      <div class="form-text">{{ form.contribution_deadline_reminder_enabled.help_text }}</div>
-    </div><div class="form-check form-switch mb-3">
-      {{ form.departmental_exam_structured_lifecycle_enabled }}
-      <label class="form-check-label" for="{{ form.departmental_exam_structured_lifecycle_enabled.id_for_label }}">{{ form.departmental_exam_structured_lifecycle_enabled.label }}</label>
-      <div class="form-text">{{ form.departmental_exam_structured_lifecycle_enabled.help_text }}</div>
-    </div><div class="form-check form-switch mb-0">
-      {{ form.departmental_exam_docx_import_enabled }}
-      <label class="form-check-label" for="{{ form.departmental_exam_docx_import_enabled.id_for_label }}">{{ form.departmental_exam_docx_import_enabled.label }}</label>
-      <div class="form-text">{{ form.departmental_exam_docx_import_enabled.help_text }}</div>
-    </div><div class="form-check form-switch mb-0">
-      {{ form.departmental_exam_question_reuse_enabled }}
-      <label class="form-check-label" for="{{ form.departmental_exam_question_reuse_enabled.id_for_label }}">{{ form.departmental_exam_question_reuse_enabled.label }}</label>
-      <div class="form-text">{{ form.departmental_exam_question_reuse_enabled.help_text }}</div>
-    </div></div></div>
-  </div>
-  <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-academic-interventions" aria-expanded="false" aria-controls="feature-card-academic-interventions">
-      <strong>Student Academic Intervention Tracking</strong>
-      <span class="toggle-indicator" aria-hidden="true">+</span>
-    </button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-academic-interventions" aria-expanded="false" aria-controls="feature-card-academic-interventions">
-      <span class="settings-card-summary-title">Student Academic Intervention Tracking</span>
-      <span class="settings-card-summary-text">Allow authorized faculty to record academic-intervention decisions and authorized academic heads to monitor them read-only.</span>
-    </button>
-    <div id="feature-card-academic-interventions" class="collapse"><div class="card-body">
-      <div class="form-check form-switch mb-0">
-        {{ form.student_academic_intervention_tracking_enabled }}
-        <label class="form-check-label" for="{{ form.student_academic_intervention_tracking_enabled.id_for_label }}">{{ form.student_academic_intervention_tracking_enabled.label }}</label>
-        <div class="form-text">{{ form.student_academic_intervention_tracking_enabled.help_text }}</div>
+    <div id="feature-card-class-master-list" class="collapse">
+    <div class="card-body">
+      <div class="mb-3">
+        <label class="form-label" for="{{ form.enrollment_ownership_mode.id_for_label }}">{{ form.enrollment_ownership_mode.label }}</label>
+        {{ form.enrollment_ownership_mode }}
+        {% if form.enrollment_ownership_mode.help_text %}
+        <div class="form-text">{{ form.enrollment_ownership_mode.help_text }}</div>
+        {% endif %}
+        {% for error in form.enrollment_ownership_mode.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
       </div>
-    </div></div>
+      <div class="mb-3">
+        <label class="form-label" for="{{ form.enrollment_student_mode.id_for_label }}">{{ form.enrollment_student_mode.label }}</label>
+        {{ form.enrollment_student_mode }}
+        {% if form.enrollment_student_mode.help_text %}
+        <div class="form-text">{{ form.enrollment_student_mode.help_text }}</div>
+        {% endif %}
+        {% for error in form.enrollment_student_mode.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="{{ form.faculty_drp_allowed_through_period.id_for_label }}">{{ form.faculty_drp_allowed_through_period.label }}</label>
+        {{ form.faculty_drp_allowed_through_period }}
+        {% if form.faculty_drp_allowed_through_period.help_text %}
+        <div class="form-text">{{ form.faculty_drp_allowed_through_period.help_text }}</div>
+        {% endif %}
+        {% for error in form.faculty_drp_allowed_through_period.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="row g-3">
+        <div class="col-md-4">
+          <label class="form-label" for="{{ form.class_master_list_term.id_for_label }}">{{ form.class_master_list_term.label }}</label>
+          {{ form.class_master_list_term }}
+          {% for error in form.class_master_list_term.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="{{ form.class_master_list_faculty.id_for_label }}">{{ form.class_master_list_faculty.label }}</label>
+          {{ form.class_master_list_faculty }}
+          {% if form.class_master_list_faculty.help_text %}
+          <div class="form-text">{{ form.class_master_list_faculty.help_text }}</div>
+          {% endif %}
+          {% for error in form.class_master_list_faculty.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="{{ form.class_master_list_override_mode.id_for_label }}">{{ form.class_master_list_override_mode.label }}</label>
+          {{ form.class_master_list_override_mode }}
+          {% if form.class_master_list_override_mode.help_text %}
+          <div class="form-text">{{ form.class_master_list_override_mode.help_text }}</div>
+          {% endif %}
+          {% for error in form.class_master_list_override_mode.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+      </div>
+      <div class="row g-3 mt-0">
+        <div class="col-md-12">
+          <label class="form-label" for="{{ form.class_master_list_offering.id_for_label }}">{{ form.class_master_list_offering.label }}</label>
+          <div class="class-offering-picker" role="listbox" aria-label="{{ form.class_master_list_offering.label }}">
+            {% if class_master_list_offerings %}
+              {% for offering in class_master_list_offerings %}
+              <label class="class-offering-option">
+                <input
+                  type="checkbox"
+                  name="class_master_list_offering"
+                  value="{{ offering.id }}"
+                  {% if offering.id in selected_offering_ids %}checked{% endif %}
+                >
+                <span>
+                  <span class="class-offering-title">
+                    {{ offering.course.title }} ({{ offering.course.code }}) | {{ offering.section.name }} ({{ offering.section.code }})
+                  </span>
+                  {% with assignments=offering.faculty_assignments.all %}
+                  <span class="class-offering-meta d-block">
+                    {% if assignments %}
+                      (
+                      {% for assignment in assignments %}
+                        {% if assignment.faculty_user %}
+                          <strong>{{ assignment.faculty_user.full_name|default:assignment.faculty_user.username }}</strong>{% if not forloop.last %}, {% endif %}
+                        {% endif %}
+                      {% endfor %}
+                      )
+                    {% else %}
+                      (No active faculty assignment)
+                    {% endif %}
+                  </span>
+                  {% endwith %}
+                </span>
+              </label>
+              {% endfor %}
+            {% else %}
+              <div class="empty-state">
+                No classes match the current tenant, campus, term, and optional faculty filter yet.
+              </div>
+            {% endif %}
+          </div>
+          {% if form.class_master_list_offering.help_text %}
+          <div class="form-text">{{ form.class_master_list_offering.help_text }}</div>
+          {% endif %}
+          {% for error in form.class_master_list_offering.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+      </div>
+      {% if selected_offerings %}
+      <div class="selected-class-preview small mt-3">
+        <div><strong>Selected class preview</strong></div>
+        <ul>
+          {% for offering in selected_offerings %}
+          <li>
+            {{ offering.course.title }} ({{ offering.course.code }}) |
+            {{ offering.section.name }} ({{ offering.section.code }})
+            {% with assignments=offering.faculty_assignments.all %}
+              {% if assignments %}
+                (
+                {% for assignment in assignments %}
+                  {% if assignment.faculty_user %}
+                    <strong>{{ assignment.faculty_user.full_name|default:assignment.faculty_user.username }}</strong>{% if not forloop.last %}, {% endif %}
+                  {% endif %}
+                {% endfor %}
+                )
+              {% endif %}
+            {% endwith %}
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+      <div class="alert alert-light border small mt-3 mb-3">
+        {% if selected_offerings %}
+          {% if selected_faculty %}
+          Filtered faculty:
+          <strong>{{ selected_faculty.full_name|default:selected_faculty.username }}</strong>.
+          {% endif %}
+          Selected class count:
+          <strong>{{ selected_offerings|length }}</strong>.
+          Current selected rule:
+          <strong>{% if selected_offering_override_mode == "INHERIT_DEFAULT" %}Use tenant default{% elif selected_offering_override_mode == "ADMIN_ONLY" %}Admin Only{% else %}Faculty Allowed{% endif %}</strong>.
+        {% elif selected_faculty and selected_term %}
+          Filtered faculty:
+          <strong>{{ selected_faculty.full_name|default:selected_faculty.username }}</strong>.
+          Select one or more classes under <strong>{{ selected_term.code }}</strong> if you want to store a class-level override.
+        {% elif selected_term %}
+          Select one or more classes under <strong>{{ selected_term.code }}</strong> if you want to store a class-level override in addition to the tenant default.
+        {% else %}
+          Select the term first so TeacherMate+ can narrow the class list to the current tenant, campus, and term scope. Then optionally choose a faculty name to filter the class list even further.
+        {% endif %}
+      </div>
+      <div class="alert alert-light border small mb-0">
+        Use <strong>Faculty Allowed</strong> during adjustment or late-enrollment periods when assigned faculty should add students to the correct class and remove students from the old class after schedule movement. Use <strong>Admin Only</strong> when roster maintenance should stay centralized. Tenant default and class-specific override now work together, the class selector is filtered by the selected tenant, campus, and term, faculty filtering is optional, and each class label now includes the assigned faculty name in parentheses without repeating the already-selected term and academic year.
+      </div>
+    </div>
+    </div>
   </div>
+
   <div class="card border-0 shadow-sm settings-card is-collapsed">
     <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-academic-performance" aria-expanded="false" aria-controls="feature-card-academic-performance">
       <strong>Academic Performance Insights</strong>
@@ -133,102 +219,357 @@
   </div>
 
   <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-student-portal" aria-expanded="false" aria-controls="feature-card-student-portal">
-      <strong>Student Portal</strong>
-      <span class="toggle-indicator" aria-hidden="true">+</span>
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-prediction" aria-expanded="false" aria-controls="feature-card-grade-prediction">
+      <strong>Grade Prediction</strong>
+      <span class="toggle-indicator" aria-hidden="true">⌄</span>
     </button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-student-portal" aria-expanded="false" aria-controls="feature-card-student-portal">
-      <span class="settings-card-summary-title">Student Portal</span>
-      <span class="settings-card-summary-text">Control whether linked student users may open the read-only Student Portal for this tenant.</span>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-prediction" aria-expanded="false" aria-controls="feature-card-grade-prediction">
+      <span class="settings-card-summary-title">Grade Prediction</span>
+      <span class="settings-card-summary-text">Enable unofficial prediction, what-if simulation, at-risk flags, and the target-needed calculation.</span>
     </button>
-    <div id="feature-card-student-portal" class="collapse">
+    <div id="feature-card-grade-prediction" class="collapse">
     <div class="card-body">
       <div class="form-check form-switch mb-3">
-        {{ form.student_portal_enabled }}
-        <label class="form-check-label" for="{{ form.student_portal_enabled.id_for_label }}">
-          {{ form.student_portal_enabled.label }}
+        {{ form.grade_prediction_enabled }}
+        <label class="form-check-label" for="{{ form.grade_prediction_enabled.id_for_label }}">
+          {{ form.grade_prediction_enabled.label }}
         </label>
-        {% if form.student_portal_enabled.help_text %}
-        <div class="form-text">{{ form.student_portal_enabled.help_text }}</div>
+        {% if form.grade_prediction_enabled.help_text %}
+        <div class="form-text">{{ form.grade_prediction_enabled.help_text }}</div>
         {% endif %}
-        {% for error in form.student_portal_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        {% for error in form.grade_prediction_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
       </div>
+
+      <div class="mb-3">
+        <label class="form-label" for="{{ form.grade_prediction_roles.id_for_label }}">{{ form.grade_prediction_roles.label }}</label>
+        {{ form.grade_prediction_roles }}
+        {% if form.grade_prediction_roles.help_text %}<div class="form-text">{{ form.grade_prediction_roles.help_text }}</div>{% endif %}
+        {% for error in form.grade_prediction_roles.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+
       <div class="form-check form-switch mb-3">
-        {{ form.student_portal_period_grades_after_submission }}
-        <label class="form-check-label" for="{{ form.student_portal_period_grades_after_submission.id_for_label }}">
-          {{ form.student_portal_period_grades_after_submission.label }}
+        {{ form.grade_prediction_what_if_enabled }}
+        <label class="form-check-label" for="{{ form.grade_prediction_what_if_enabled.id_for_label }}">
+          {{ form.grade_prediction_what_if_enabled.label }}
         </label>
-        {% if form.student_portal_period_grades_after_submission.help_text %}
-        <div class="form-text">{{ form.student_portal_period_grades_after_submission.help_text }}</div>
+        {% if form.grade_prediction_what_if_enabled.help_text %}
+        <div class="form-text">{{ form.grade_prediction_what_if_enabled.help_text }}</div>
         {% endif %}
-        {% for error in form.student_portal_period_grades_after_submission.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        {% for error in form.grade_prediction_what_if_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
       </div>
-      <div class="form-check form-switch mb-3">
-        {{ form.student_portal_final_grades_after_submission }}
-        <label class="form-check-label" for="{{ form.student_portal_final_grades_after_submission.id_for_label }}">
-          {{ form.student_portal_final_grades_after_submission.label }}
-        </label>
-        {% if form.student_portal_final_grades_after_submission.help_text %}
-        <div class="form-text">{{ form.student_portal_final_grades_after_submission.help_text }}</div>
-        {% endif %}
-        {% for error in form.student_portal_final_grades_after_submission.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+
+      <div class="mb-3">
+        <label class="form-label" for="{{ form.grade_prediction_what_if_roles.id_for_label }}">{{ form.grade_prediction_what_if_roles.label }}</label>
+        {{ form.grade_prediction_what_if_roles }}
+        {% if form.grade_prediction_what_if_roles.help_text %}<div class="form-text">{{ form.grade_prediction_what_if_roles.help_text }}</div>{% endif %}
+        {% for error in form.grade_prediction_what_if_roles.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
       </div>
-      <div class="form-check form-switch mb-3">
-        {{ form.student_portal_attendance_details_enabled }}
-        <label class="form-check-label" for="{{ form.student_portal_attendance_details_enabled.id_for_label }}">
-          {{ form.student_portal_attendance_details_enabled.label }}
-        </label>
-        {% if form.student_portal_attendance_details_enabled.help_text %}
-        <div class="form-text">{{ form.student_portal_attendance_details_enabled.help_text }}</div>
-        {% endif %}
-        {% for error in form.student_portal_attendance_details_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+
+      <div class="prediction-controls">
+        <div class="prediction-primary-grid">
+          <div>
+            <div class="form-check form-switch mb-0">
+              {{ form.grade_prediction_at_risk_enabled }}
+              <label class="form-check-label" for="{{ form.grade_prediction_at_risk_enabled.id_for_label }}">{{ form.grade_prediction_at_risk_enabled.label }}</label>
+            </div>
+            {% for error in form.grade_prediction_at_risk_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+          </div>
+          <div>
+            <label class="form-label" for="{{ form.grade_prediction_default_assumption.id_for_label }}">{{ form.grade_prediction_default_assumption.label }}</label>
+            {{ form.grade_prediction_default_assumption }}
+            {% if form.grade_prediction_default_assumption.help_text %}<div class="form-text">{{ form.grade_prediction_default_assumption.help_text }}</div>{% endif %}
+            {% for error in form.grade_prediction_default_assumption.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+          </div>
+        </div>
+        <div class="prediction-toggle-grid">
+          <div>
+            <div class="form-check form-switch mb-0">
+              {{ form.grade_prediction_show_best_case }}
+              <label class="form-check-label" for="{{ form.grade_prediction_show_best_case.id_for_label }}">{{ form.grade_prediction_show_best_case.label }}</label>
+            </div>
+            {% for error in form.grade_prediction_show_best_case.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+          </div>
+          <div>
+            <div class="form-check form-switch mb-0">
+              {{ form.grade_prediction_show_worst_case }}
+              <label class="form-check-label" for="{{ form.grade_prediction_show_worst_case.id_for_label }}">{{ form.grade_prediction_show_worst_case.label }}</label>
+            </div>
+            {% for error in form.grade_prediction_show_worst_case.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+          </div>
+          <div>
+            <div class="form-check form-switch mb-0">
+              {{ form.grade_prediction_show_target_needed }}
+              <label class="form-check-label" for="{{ form.grade_prediction_show_target_needed.id_for_label }}">{{ form.grade_prediction_show_target_needed.label }}</label>
+            </div>
+            {% for error in form.grade_prediction_show_target_needed.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+          </div>
+        </div>
       </div>
-      <div class="alert alert-light border small mb-0">
-        Student Portal remains read-only in this stage. Activity scores, class rankings, distributions, and draft grades remain hidden.
+
+      <div class="alert alert-light border small mt-3 mb-0">
+        Prediction is unofficial and read-only. It uses the same grading template structure and formula path as the official grade engine, but never writes to the gradebook.
       </div>
     </div>
     </div>
   </div>
 
   <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-sis-api" aria-expanded="false" aria-controls="feature-card-sis-api">
-      <strong>SIS / API Integration</strong>
-      <span class="toggle-indicator" aria-hidden="true">+</span>
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-distribution" aria-expanded="false" aria-controls="feature-card-grade-distribution">
+      <strong>Faculty Grade Distribution Monitor</strong>
+      <span class="toggle-indicator" aria-hidden="true">âŒ„</span>
     </button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-sis-api" aria-expanded="false" aria-controls="feature-card-sis-api">
-      <span class="settings-card-summary-title">SIS / API Integration</span>
-      <span class="settings-card-summary-text">Control whether external SIS or AIMS clients may read submitted periodic grades through the tenant API.</span>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-distribution" aria-expanded="false" aria-controls="feature-card-grade-distribution">
+      <span class="settings-card-summary-title">Faculty Grade Distribution Monitor</span>
+      <span class="settings-card-summary-text">Set neutral review thresholds for high-grade concentration, exact 100 rates, low variation, and small samples.</span>
     </button>
-    <div id="feature-card-sis-api" class="collapse">
+    <div id="feature-card-grade-distribution" class="collapse">
     <div class="card-body">
-      <div class="form-check form-switch mb-3">
-        {{ form.sis_periodic_grades_api_enabled }}
-        <label class="form-check-label" for="{{ form.sis_periodic_grades_api_enabled.id_for_label }}">
-          {{ form.sis_periodic_grades_api_enabled.label }}
-        </label>
-        {% if form.sis_periodic_grades_api_enabled.help_text %}
-        <div class="form-text">{{ form.sis_periodic_grades_api_enabled.help_text }}</div>
-        {% endif %}
-        {% for error in form.sis_periodic_grades_api_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      <div class="row g-3">
+        <div class="col-md-4">
+          <label class="form-label" for="{{ form.grade_distribution_high_grade_band_min.id_for_label }}">{{ form.grade_distribution_high_grade_band_min.label }}</label>
+          {{ form.grade_distribution_high_grade_band_min }}
+          {% if form.grade_distribution_high_grade_band_min.help_text %}
+          <div class="form-text">{{ form.grade_distribution_high_grade_band_min.help_text }}</div>
+          {% endif %}
+          {% for error in form.grade_distribution_high_grade_band_min.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="{{ form.grade_distribution_high_grade_band_max.id_for_label }}">{{ form.grade_distribution_high_grade_band_max.label }}</label>
+          {{ form.grade_distribution_high_grade_band_max }}
+          {% if form.grade_distribution_high_grade_band_max.help_text %}
+          <div class="form-text">{{ form.grade_distribution_high_grade_band_max.help_text }}</div>
+          {% endif %}
+          {% for error in form.grade_distribution_high_grade_band_max.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="{{ form.grade_distribution_high_grade_concentration_threshold_percent.id_for_label }}">{{ form.grade_distribution_high_grade_concentration_threshold_percent.label }}</label>
+          {{ form.grade_distribution_high_grade_concentration_threshold_percent }}
+          {% if form.grade_distribution_high_grade_concentration_threshold_percent.help_text %}
+          <div class="form-text">{{ form.grade_distribution_high_grade_concentration_threshold_percent.help_text }}</div>
+          {% endif %}
+          {% for error in form.grade_distribution_high_grade_concentration_threshold_percent.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="{{ form.grade_distribution_exact_100_threshold_percent.id_for_label }}">{{ form.grade_distribution_exact_100_threshold_percent.label }}</label>
+          {{ form.grade_distribution_exact_100_threshold_percent }}
+          {% if form.grade_distribution_exact_100_threshold_percent.help_text %}
+          <div class="form-text">{{ form.grade_distribution_exact_100_threshold_percent.help_text }}</div>
+          {% endif %}
+          {% for error in form.grade_distribution_exact_100_threshold_percent.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="{{ form.grade_distribution_low_variation_threshold.id_for_label }}">{{ form.grade_distribution_low_variation_threshold.label }}</label>
+          {{ form.grade_distribution_low_variation_threshold }}
+          {% if form.grade_distribution_low_variation_threshold.help_text %}
+          <div class="form-text">{{ form.grade_distribution_low_variation_threshold.help_text }}</div>
+          {% endif %}
+          {% for error in form.grade_distribution_low_variation_threshold.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="{{ form.grade_distribution_minimum_student_count_for_flag.id_for_label }}">{{ form.grade_distribution_minimum_student_count_for_flag.label }}</label>
+          {{ form.grade_distribution_minimum_student_count_for_flag }}
+          {% if form.grade_distribution_minimum_student_count_for_flag.help_text %}
+          <div class="form-text">{{ form.grade_distribution_minimum_student_count_for_flag.help_text }}</div>
+          {% endif %}
+          {% for error in form.grade_distribution_minimum_student_count_for_flag.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
       </div>
-      <div class="alert alert-light border small mb-0">
-        Keep this off for colleges that do not need SIS integration. When enabled, clients still need a valid tenant API key and only submitted periodic grades are returned.
+      <div class="alert alert-light border small mb-0 mt-3">
+        These settings only control review indicators on the read-only monitor. They do not change grade computation, submissions, locks, or correction workflows.
       </div>
     </div>
     </div>
   </div>
 
   <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-cml-email" aria-expanded="false" aria-controls="feature-card-cml-email"><strong>CML Change Request Email Notification</strong><span class="toggle-indicator" aria-hidden="true">+</span></button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-cml-email" aria-expanded="false" aria-controls="feature-card-cml-email"><span class="settings-card-summary-title">CML Change Request Email Notification</span><span class="settings-card-summary-text">Notify authorized Campus Admins when faculty submit new class list change requests.</span></button>
-    <div id="feature-card-cml-email" class="collapse"><div class="card-body">
-      <div class="form-check form-switch mb-3">
-        {{ form.cml_change_request_email_enabled }}
-        <label class="form-check-label" for="{{ form.cml_change_request_email_enabled.id_for_label }}">{{ form.cml_change_request_email_enabled.label }}</label>
-        <div class="form-text">{{ form.cml_change_request_email_enabled.help_text }}</div>
-        {% for error in form.cml_change_request_email_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-deadline-policy" aria-expanded="false" aria-controls="feature-card-grade-deadline-policy">
+      <strong>Grade Deadline Enforcement</strong>
+      <span class="toggle-indicator" aria-hidden="true">+</span>
+    </button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-deadline-policy" aria-expanded="false" aria-controls="feature-card-grade-deadline-policy">
+      <span class="settings-card-summary-title">Grade Deadline Enforcement</span>
+      <span class="settings-card-summary-text">Choose whether deadlines only mark non-compliance or automatically close encoding until campus admin approval.</span>
+    </button>
+    <div id="feature-card-grade-deadline-policy" class="collapse">
+    <div class="card-body">
+      <label class="form-label" for="{{ form.grade_deadline_enforcement_policy.id_for_label }}">{{ form.grade_deadline_enforcement_policy.label }}</label>
+      {{ form.grade_deadline_enforcement_policy }}
+      {% if form.grade_deadline_enforcement_policy.help_text %}
+      <div class="form-text">{{ form.grade_deadline_enforcement_policy.help_text }}</div>
+      {% endif %}
+      {% for error in form.grade_deadline_enforcement_policy.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      <div class="alert alert-light border small mb-0 mt-3">
+        Option 2 blocks activity creation, score encoding, and attendance updates after the deadline. Faculty may still submit a complete gradebook, or file a reopen request from the Summary page.
       </div>
+    </div>
+    </div>
+  </div>
+
+  <div class="card border-0 shadow-sm settings-card is-collapsed">
+    <button class="card-header settings-card-toggle collapsed has-subtitle" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-release" aria-expanded="false" aria-controls="feature-card-grade-release">
+      <span class="settings-card-toggle-copy">
+        <span class="settings-card-toggle-topline">
+          <strong>Official Grade Release to Faculty</strong>
+        </span>
+        <span class="settings-card-toggle-subtitle">Control when official periodic grades and final grades may appear in the Faculty Portal.</span>
+      </span>
+      <span class="toggle-indicator" aria-hidden="true">âŒ„</span>
+    </button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-release" aria-expanded="false" aria-controls="feature-card-grade-release">
+      <span class="settings-card-summary-title">Official Grade Release to Faculty</span>
+      <span class="settings-card-summary-text">Control when official periodic grades and final grades may appear in the Faculty Portal.</span>
+    </button>
+    <div id="feature-card-grade-release" class="collapse">
+    <div class="card-body">
+      <div class="form-check form-switch mb-3">
+        {{ form.faculty_official_period_grades_after_deadline }}
+        <label class="form-check-label" for="{{ form.faculty_official_period_grades_after_deadline.id_for_label }}">
+          {{ form.faculty_official_period_grades_after_deadline.label }}
+        </label>
+        {% if form.faculty_official_period_grades_after_deadline.help_text %}
+        <div class="form-text">{{ form.faculty_official_period_grades_after_deadline.help_text }}</div>
+        {% endif %}
+        {% for error in form.faculty_official_period_grades_after_deadline.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+
+      <div class="form-check form-switch mb-3">
+        {{ form.faculty_official_period_grades_after_submission }}
+        <label class="form-check-label" for="{{ form.faculty_official_period_grades_after_submission.id_for_label }}">
+          {{ form.faculty_official_period_grades_after_submission.label }}
+        </label>
+        {% if form.faculty_official_period_grades_after_submission.help_text %}
+        <div class="form-text">{{ form.faculty_official_period_grades_after_submission.help_text }}</div>
+        {% endif %}
+        {% for error in form.faculty_official_period_grades_after_submission.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+
+      <div class="form-check form-switch mb-0">
+        {{ form.faculty_official_final_grades_after_deadline }}
+        <label class="form-check-label" for="{{ form.faculty_official_final_grades_after_deadline.id_for_label }}">
+          {{ form.faculty_official_final_grades_after_deadline.label }}
+        </label>
+        {% if form.faculty_official_final_grades_after_deadline.help_text %}
+        <div class="form-text">{{ form.faculty_official_final_grades_after_deadline.help_text }}</div>
+        {% endif %}
+        {% for error in form.faculty_official_final_grades_after_deadline.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+
+      <div class="alert alert-light border small mt-3 mb-0">
+        These controls affect official computed grades only. Prediction remains unofficial and continues to use its own feature card.
+      </div>
+    </div>
+    </div>
+  </div>
+  <div class="card border-0 shadow-sm settings-card is-collapsed">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-readiness-email" aria-expanded="false" aria-controls="feature-card-readiness-email">
+      <strong>Submission Readiness Email Alerts</strong>
+      <span class="toggle-indicator" aria-hidden="true">+</span>
+    </button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-readiness-email" aria-expanded="false" aria-controls="feature-card-readiness-email">
+      <span class="settings-card-summary-title">Submission Readiness Email Alerts</span>
+      <span class="settings-card-summary-text">Email scoped Area Chairs, College Deans, and CAOs about assignments below the configured readiness threshold before the submission deadline.</span>
+    </button>
+    <div id="feature-card-readiness-email" class="collapse"><div class="card-body border-bottom">
+      <div class="form-check form-switch mb-3">{{ form.submission_readiness_email_enabled }} <label class="form-check-label" for="{{ form.submission_readiness_email_enabled.id_for_label }}">{{ form.submission_readiness_email_enabled.label }}</label></div>
+      <div class="row g-3">
+        <div class="col-md-6"><label class="form-label">{{ form.submission_readiness_email_days_before.label }}</label>{{ form.submission_readiness_email_days_before }}</div>
+        <div class="col-md-6"><label class="form-label">{{ form.submission_readiness_email_threshold.label }}</label>{{ form.submission_readiness_email_threshold }}</div>
+        <div class="col-12"><label class="form-label">{{ form.submission_readiness_email_roles.label }}</label>{{ form.submission_readiness_email_roles }}{% for error in form.submission_readiness_email_roles.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}</div>
+        <div class="col-md-4 form-check">{{ form.submission_readiness_email_send_empty }} <label>{{ form.submission_readiness_email_send_empty.label }}</label>{% if form.submission_readiness_email_send_empty.help_text %}<div class="form-text">{{ form.submission_readiness_email_send_empty.help_text }}</div>{% endif %}</div>
+        <div class="col-md-4 form-check">{{ form.submission_readiness_email_include_link }} <label>{{ form.submission_readiness_email_include_link.label }}</label></div>
+        <div class="col-md-4 form-check">{{ form.submission_readiness_email_repeat }} <label>{{ form.submission_readiness_email_repeat.label }}</label></div>
+      </div>
+      <div class="alert alert-info mt-3 mb-0 small">Opt-in only. Run <code>python manage.py send_submission_readiness_alerts --dry-run</code> before enabling the daily 1:00 AM Asia/Manila scheduler.</div>
     </div></div>
+  </div>
+
+  <div class="card border-0 shadow-sm settings-card is-collapsed">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-non-compliance" aria-expanded="false" aria-controls="feature-card-non-compliance">
+      <strong>Submission Non-Compliance Notices</strong>
+      <span class="toggle-indicator" aria-hidden="true">âŒ„</span>
+    </button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-non-compliance" aria-expanded="false" aria-controls="feature-card-non-compliance">
+      <span class="settings-card-summary-title">Submission Non-Compliance Notices</span>
+      <span class="settings-card-summary-text">Control the three-stage overdue submission notices for faculty, Area Chair, and CAO follow-up.</span>
+    </button>
+    <div id="feature-card-non-compliance" class="collapse">
+    <div class="card-body">
+      <div class="form-check form-switch mb-3">
+        {{ form.submission_non_compliance_notice_enabled }}
+        <label class="form-check-label" for="{{ form.submission_non_compliance_notice_enabled.id_for_label }}">
+          {{ form.submission_non_compliance_notice_enabled.label }}
+        </label>
+        {% if form.submission_non_compliance_notice_enabled.help_text %}
+        <div class="form-text">{{ form.submission_non_compliance_notice_enabled.help_text }}</div>
+        {% endif %}
+        {% for error in form.submission_non_compliance_notice_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="row g-3">
+        <div class="col-md-4">
+          <label class="form-label" for="{{ form.submission_non_compliance_notice_interval_days.id_for_label }}">{{ form.submission_non_compliance_notice_interval_days.label }}</label>
+          {{ form.submission_non_compliance_notice_interval_days }}
+          {% if form.submission_non_compliance_notice_interval_days.help_text %}
+          <div class="form-text">{{ form.submission_non_compliance_notice_interval_days.help_text }}</div>
+          {% endif %}
+          {% for error in form.submission_non_compliance_notice_interval_days.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="{{ form.submission_non_compliance_first_notice_after_days.id_for_label }}">{{ form.submission_non_compliance_first_notice_after_days.label }}</label>
+          {{ form.submission_non_compliance_first_notice_after_days }}
+          {% if form.submission_non_compliance_first_notice_after_days.help_text %}
+          <div class="form-text">{{ form.submission_non_compliance_first_notice_after_days.help_text }}</div>
+          {% endif %}
+          {% for error in form.submission_non_compliance_first_notice_after_days.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="{{ form.submission_non_compliance_level_interval_days.id_for_label }}">{{ form.submission_non_compliance_level_interval_days.label }}</label>
+          {{ form.submission_non_compliance_level_interval_days }}
+          {% if form.submission_non_compliance_level_interval_days.help_text %}
+          <div class="form-text">{{ form.submission_non_compliance_level_interval_days.help_text }}</div>
+          {% endif %}
+          {% for error in form.submission_non_compliance_level_interval_days.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="{{ form.submission_non_compliance_max_notice_count.id_for_label }}">{{ form.submission_non_compliance_max_notice_count.label }}</label>
+          {{ form.submission_non_compliance_max_notice_count }}
+          {% if form.submission_non_compliance_max_notice_count.help_text %}
+          <div class="form-text">{{ form.submission_non_compliance_max_notice_count.help_text }}</div>
+          {% endif %}
+          {% for error in form.submission_non_compliance_max_notice_count.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="col-md-8">
+          <label class="form-label" for="{{ form.submission_non_compliance_head_roles.id_for_label }}">{{ form.submission_non_compliance_head_roles.label }}</label>
+          {{ form.submission_non_compliance_head_roles }}
+          {% if form.submission_non_compliance_head_roles.help_text %}
+          <div class="form-text">{{ form.submission_non_compliance_head_roles.help_text }}</div>
+          {% endif %}
+          {% for error in form.submission_non_compliance_head_roles.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="col-12">
+          <label class="form-label" for="{{ form.submission_non_compliance_hr_recipients.id_for_label }}">{{ form.submission_non_compliance_hr_recipients.label }}</label>
+          {{ form.submission_non_compliance_hr_recipients }}
+          {% if form.submission_non_compliance_hr_recipients.help_text %}
+          <div class="form-text">{{ form.submission_non_compliance_hr_recipients.help_text }}</div>
+          {% endif %}
+          {% for error in form.submission_non_compliance_hr_recipients.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+      </div>
+      <div class="alert alert-light border small mb-0 mt-3">
+        <strong>Current NCBA policy:</strong>
+        the existing daily command <code>python manage.py issue_submission_non_compliance_notices</code>
+        checks overdue unsubmitted gradebooks using the scheduler cadence. With the default values,
+        Notice 1 is sent 1 day after the deadline to the faculty only, Notice 2 is sent 2 days after
+        the deadline to the faculty and scoped Area Chair, and Notice 3 is sent 3 days after the
+        deadline to the faculty, scoped Area Chair, and scoped CAO. TeacherMate+ stops automatic
+        notices after the configured maximum notice count. HR is not included in the current NCBA
+        policy. Area Chair and CAO delivery depends on active scoped role assignments and valid email
+        addresses.
+      </div>
+      <div class="alert alert-info border small mb-0 mt-3">
+        {{ form.non_compliance_schedule_preview }}
+      </div>
+    </div>
+    </div>
   </div>
 
   <div class="card border-0 shadow-sm settings-card is-collapsed">
@@ -254,54 +595,6 @@
       </div>
       <div class="small text-muted">
         This governs the planned printable/exportable correction artifact that will serve as registrar reference for AIMS.
-      </div>
-    </div>
-    </div>
-  </div>
-
-  <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-user-signatures" aria-expanded="false" aria-controls="feature-card-user-signatures">
-      <strong>User Signatures</strong>
-      <span class="toggle-indicator" aria-hidden="true">âŒ„</span>
-    </button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-user-signatures" aria-expanded="false" aria-controls="feature-card-user-signatures">
-      <span class="settings-card-summary-title">User Signatures</span>
-      <span class="settings-card-summary-text">Allow faculty and governance users to store encrypted signature images and place them on approved printable documents.</span>
-    </button>
-    <div id="feature-card-user-signatures" class="collapse">
-    <div class="card-body">
-      <div class="form-check form-switch mb-3">
-        {{ form.user_signatures_enabled }}
-        <label class="form-check-label" for="{{ form.user_signatures_enabled.id_for_label }}">
-          {{ form.user_signatures_enabled.label }}
-        </label>
-        {% if form.user_signatures_enabled.help_text %}
-        <div class="form-text">{{ form.user_signatures_enabled.help_text }}</div>
-        {% endif %}
-        {% for error in form.user_signatures_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-      </div>
-      <div class="form-check form-switch mb-3">
-        {{ form.user_signatures_final_clearance_enabled }}
-        <label class="form-check-label" for="{{ form.user_signatures_final_clearance_enabled.id_for_label }}">
-          {{ form.user_signatures_final_clearance_enabled.label }}
-        </label>
-        {% if form.user_signatures_final_clearance_enabled.help_text %}
-        <div class="form-text">{{ form.user_signatures_final_clearance_enabled.help_text }}</div>
-        {% endif %}
-        {% for error in form.user_signatures_final_clearance_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-      </div>
-      <div class="form-check form-switch mb-0">
-        {{ form.user_signatures_correction_report_enabled }}
-        <label class="form-check-label" for="{{ form.user_signatures_correction_report_enabled.id_for_label }}">
-          {{ form.user_signatures_correction_report_enabled.label }}
-        </label>
-        {% if form.user_signatures_correction_report_enabled.help_text %}
-        <div class="form-text">{{ form.user_signatures_correction_report_enabled.help_text }}</div>
-        {% endif %}
-        {% for error in form.user_signatures_correction_report_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-      </div>
-      <div class="alert alert-light border small mt-3 mb-0">
-        Signature files are encrypted before storage. Users must still confirm their current password when uploading, replacing, or removing a stored signature from their account profile.
       </div>
     </div>
     </div>
@@ -343,6 +636,15 @@
     </div>
   </div>
 
+  {% if correction_reminder_form %}
+  <div id="correction-reminders-card" class="card border-0 shadow-sm settings-card settings-anchor-card is-collapsed">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-correction-reminders" aria-expanded="false" aria-controls="feature-card-correction-reminders"><strong>Grade Correction Email Reminders</strong><span class="toggle-indicator" aria-hidden="true">+</span></button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-correction-reminders" aria-expanded="false" aria-controls="feature-card-correction-reminders"><span class="settings-card-summary-title">Grade Correction Email Reminders</span><span class="settings-card-summary-text">Remind authorized current-step approvers on your tenant's schedule. Default: daily at 08:00 Asia/Manila.</span></button>
+    <div id="feature-card-correction-reminders" class="collapse"><div class="card-body">
+      {% include "admin_portal/tools/_correction_reminder_fields.html" with form=correction_reminder_form submit_form_id="correction-reminder-settings" %}
+    </div></div>
+  </div>
+  {% endif %}
   <div class="card border-0 shadow-sm settings-card is-collapsed">
     <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-registrar-auto-email" aria-expanded="false" aria-controls="feature-card-registrar-auto-email">
       <strong>Registrar Auto Email</strong>
@@ -390,6 +692,85 @@
     </div>
   </div>
 
+    </div>
+  </section>
+  <section class="settings-category mb-4" aria-labelledby="settings-assessment">
+    <h3 class="h5 mb-3" id="settings-assessment">Examinations and Assessments</h3>
+    <div class="settings-card-grid">
+  <div class="card border-0 shadow-sm settings-card is-collapsed">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-departmental-exams" aria-expanded="false" aria-controls="feature-card-departmental-exams">
+      <strong>Departmental Exam Builder</strong><span class="toggle-indicator" aria-hidden="true">+</span>
+    </button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-departmental-exams" aria-expanded="false" aria-controls="feature-card-departmental-exams">
+      <span class="settings-card-summary-title">Departmental Exam Builder</span><span class="settings-card-summary-text">Enable tenant-scoped examination-cycle management, grouped course administration, and Included/Exempt course control for authorized users.</span>
+    </button>
+    <div id="feature-card-departmental-exams" class="collapse"><div class="card-body"><div class="form-check form-switch mb-3">
+      {{ form.departmental_exam_builder_enabled }}
+      <label class="form-check-label" for="{{ form.departmental_exam_builder_enabled.id_for_label }}">{{ form.departmental_exam_builder_enabled.label }}</label>
+      <div class="form-text">{{ form.departmental_exam_builder_enabled.help_text }}</div>
+    </div><div class="form-check form-switch mb-3">
+      {{ form.contribution_deadline_reminder_enabled }}
+      <label class="form-check-label" for="{{ form.contribution_deadline_reminder_enabled.id_for_label }}">{{ form.contribution_deadline_reminder_enabled.label }}</label>
+      <div class="form-text">{{ form.contribution_deadline_reminder_enabled.help_text }}</div>
+    </div><div class="form-check form-switch mb-3">
+      {{ form.departmental_exam_structured_lifecycle_enabled }}
+      <label class="form-check-label" for="{{ form.departmental_exam_structured_lifecycle_enabled.id_for_label }}">{{ form.departmental_exam_structured_lifecycle_enabled.label }}</label>
+      <div class="form-text">{{ form.departmental_exam_structured_lifecycle_enabled.help_text }}</div>
+    </div><div class="form-check form-switch mb-0">
+      {{ form.departmental_exam_docx_import_enabled }}
+      <label class="form-check-label" for="{{ form.departmental_exam_docx_import_enabled.id_for_label }}">{{ form.departmental_exam_docx_import_enabled.label }}</label>
+      <div class="form-text">{{ form.departmental_exam_docx_import_enabled.help_text }}</div>
+    </div><div class="form-check form-switch mb-0">
+      {{ form.departmental_exam_question_reuse_enabled }}
+      <label class="form-check-label" for="{{ form.departmental_exam_question_reuse_enabled.id_for_label }}">{{ form.departmental_exam_question_reuse_enabled.label }}</label>
+      <div class="form-text">{{ form.departmental_exam_question_reuse_enabled.help_text }}</div>
+    </div></div></div>
+  </div>
+  <div class="card border-0 shadow-sm settings-card is-collapsed">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-quitizz" aria-expanded="false" aria-controls="feature-card-quitizz"><strong>QuiTizz</strong><span class="toggle-indicator" aria-hidden="true">+</span></button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-quitizz" aria-expanded="false" aria-controls="feature-card-quitizz"><span class="settings-card-summary-title">QuiTizz</span><span class="settings-card-summary-text">Faculty authoring and saved host sessions. Powered by TeacherMate+.</span></button>
+    <div id="feature-card-quitizz" class="collapse"><div class="card-body"><div class="form-check form-switch">
+      {{ form.quitizz_enabled }}<label class="form-check-label" for="{{ form.quitizz_enabled.id_for_label }}">{{ form.quitizz_enabled.label }}</label>
+      <div class="form-text">{{ form.quitizz_enabled.help_text }}</div>{{ form.quitizz_enabled.errors }}</div><div class="form-check form-switch mt-3">
+      {{ form.quitizz_automatic_enabled }}<label class="form-check-label" for="{{ form.quitizz_automatic_enabled.id_for_label }}">{{ form.quitizz_automatic_enabled.label }}</label>
+      <div class="form-text">{{ form.quitizz_automatic_enabled.help_text }}</div>{{ form.quitizz_automatic_enabled.errors }}
+    </div></div></div>
+  </div>
+  <div class="card border-0 shadow-sm settings-card is-collapsed">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-exit-pulse" aria-expanded="false" aria-controls="feature-card-exit-pulse">
+      <strong>Exit Pulse</strong>
+      <span class="toggle-indicator" aria-hidden="true">&#8964;</span>
+    </button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-exit-pulse" aria-expanded="false" aria-controls="feature-card-exit-pulse">
+      <span class="settings-card-summary-title">Exit Pulse</span>
+      <span class="settings-card-summary-text">Control five-minute anonymous classroom Learning Checks for assigned faculty.</span>
+    </button>
+    <div id="feature-card-exit-pulse" class="collapse">
+      <div class="card-body">
+        <div class="form-check form-switch mb-3">
+          {{ form.exit_pulse_enabled }}
+          <label class="form-check-label" for="{{ form.exit_pulse_enabled.id_for_label }}">{{ form.exit_pulse_enabled.label }}</label>
+          {% if form.exit_pulse_enabled.help_text %}<div class="form-text">{{ form.exit_pulse_enabled.help_text }}</div>{% endif %}
+          {% for error in form.exit_pulse_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="alert alert-light border small mb-0">Exit Pulse is a Learning Check only. It does not identify students and is not used for attendance, grading, faculty evaluation, or administrator analytics.</div>
+      </div>
+    </div>
+  </div>
+
+    </div>
+  </section>
+  <section class="settings-category mb-4" aria-labelledby="settings-faculty">
+    <h3 class="h5 mb-3" id="settings-faculty">Faculty Tools and Operations</h3>
+    <div class="settings-card-grid">
+  <div class="card border-0 shadow-sm settings-card is-collapsed">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-faculty-attendance" aria-expanded="false" aria-controls="feature-card-faculty-attendance"><strong>Faculty Attendance</strong><span class="toggle-indicator" aria-hidden="true">+</span></button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-faculty-attendance" aria-expanded="false" aria-controls="feature-card-faculty-attendance"><span class="settings-card-summary-title">Faculty Attendance</span><span class="settings-card-summary-text">Enable checker operations separately from faculty self-visibility.</span></button>
+    <div id="feature-card-faculty-attendance" class="collapse"><div class="card-body">
+      <div class="form-check form-switch mb-3">{{ form.faculty_attendance_enabled }}<label class="form-check-label" for="{{ form.faculty_attendance_enabled.id_for_label }}">{{ form.faculty_attendance_enabled.label }}</label><div class="form-text">{{ form.faculty_attendance_enabled.help_text }}</div></div>
+      <div class="form-check form-switch mb-3">{{ form.faculty_attendance_faculty_visibility_enabled }}<label class="form-check-label" for="{{ form.faculty_attendance_faculty_visibility_enabled.id_for_label }}">{{ form.faculty_attendance_faculty_visibility_enabled.label }}</label><div class="form-text">{{ form.faculty_attendance_faculty_visibility_enabled.help_text }}</div></div>
+    </div></div>
+  </div>
   <div class="card border-0 shadow-sm settings-card is-collapsed">
     <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-faculty-assignment" aria-expanded="false" aria-controls="feature-card-faculty-assignment">
       <strong>Faculty Assignment Acceptance Workflow</strong>
@@ -559,28 +940,6 @@
   </div>
 
   <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-exit-pulse" aria-expanded="false" aria-controls="feature-card-exit-pulse">
-      <strong>Exit Pulse</strong>
-      <span class="toggle-indicator" aria-hidden="true">&#8964;</span>
-    </button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-exit-pulse" aria-expanded="false" aria-controls="feature-card-exit-pulse">
-      <span class="settings-card-summary-title">Exit Pulse</span>
-      <span class="settings-card-summary-text">Control five-minute anonymous classroom Learning Checks for assigned faculty.</span>
-    </button>
-    <div id="feature-card-exit-pulse" class="collapse">
-      <div class="card-body">
-        <div class="form-check form-switch mb-3">
-          {{ form.exit_pulse_enabled }}
-          <label class="form-check-label" for="{{ form.exit_pulse_enabled.id_for_label }}">{{ form.exit_pulse_enabled.label }}</label>
-          {% if form.exit_pulse_enabled.help_text %}<div class="form-text">{{ form.exit_pulse_enabled.help_text }}</div>{% endif %}
-          {% for error in form.exit_pulse_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="alert alert-light border small mb-0">Exit Pulse is a Learning Check only. It does not identify students and is not used for attendance, grading, faculty evaluation, or administrator analytics.</div>
-      </div>
-    </div>
-  </div>
-
-  <div class="card border-0 shadow-sm settings-card is-collapsed">
     <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-orientation-feedback" aria-expanded="false" aria-controls="feature-card-orientation-feedback">
       <strong>Orientation Feedback Surveys</strong>
       <span class="toggle-indicator" aria-hidden="true">&#8964;</span>
@@ -602,366 +961,104 @@
     </div>
   </div>
 
+    </div>
+  </section>
+  <section class="settings-category mb-4" aria-labelledby="settings-student">
+    <h3 class="h5 mb-3" id="settings-student">Student Services</h3>
+    <div class="settings-card-grid">
   <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-readiness-email" aria-expanded="false" aria-controls="feature-card-readiness-email">
-      <strong>Submission Readiness Email Alerts</strong>
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-student-portal" aria-expanded="false" aria-controls="feature-card-student-portal">
+      <strong>Student Portal</strong>
       <span class="toggle-indicator" aria-hidden="true">+</span>
     </button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-readiness-email" aria-expanded="false" aria-controls="feature-card-readiness-email">
-      <span class="settings-card-summary-title">Submission Readiness Email Alerts</span>
-      <span class="settings-card-summary-text">Email scoped Area Chairs, College Deans, and CAOs about assignments below the configured readiness threshold before the submission deadline.</span>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-student-portal" aria-expanded="false" aria-controls="feature-card-student-portal">
+      <span class="settings-card-summary-title">Student Portal</span>
+      <span class="settings-card-summary-text">Control whether linked student users may open the read-only Student Portal for this tenant.</span>
     </button>
-    <div id="feature-card-readiness-email" class="collapse"><div class="card-body border-bottom">
-      <div class="form-check form-switch mb-3">{{ form.submission_readiness_email_enabled }} <label class="form-check-label" for="{{ form.submission_readiness_email_enabled.id_for_label }}">{{ form.submission_readiness_email_enabled.label }}</label></div>
-      <div class="row g-3">
-        <div class="col-md-6"><label class="form-label">{{ form.submission_readiness_email_days_before.label }}</label>{{ form.submission_readiness_email_days_before }}</div>
-        <div class="col-md-6"><label class="form-label">{{ form.submission_readiness_email_threshold.label }}</label>{{ form.submission_readiness_email_threshold }}</div>
-        <div class="col-12"><label class="form-label">{{ form.submission_readiness_email_roles.label }}</label>{{ form.submission_readiness_email_roles }}{% for error in form.submission_readiness_email_roles.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}</div>
-        <div class="col-md-4 form-check">{{ form.submission_readiness_email_send_empty }} <label>{{ form.submission_readiness_email_send_empty.label }}</label>{% if form.submission_readiness_email_send_empty.help_text %}<div class="form-text">{{ form.submission_readiness_email_send_empty.help_text }}</div>{% endif %}</div>
-        <div class="col-md-4 form-check">{{ form.submission_readiness_email_include_link }} <label>{{ form.submission_readiness_email_include_link.label }}</label></div>
-        <div class="col-md-4 form-check">{{ form.submission_readiness_email_repeat }} <label>{{ form.submission_readiness_email_repeat.label }}</label></div>
+    <div id="feature-card-student-portal" class="collapse">
+    <div class="card-body">
+      <div class="form-check form-switch mb-3">
+        {{ form.student_portal_enabled }}
+        <label class="form-check-label" for="{{ form.student_portal_enabled.id_for_label }}">
+          {{ form.student_portal_enabled.label }}
+        </label>
+        {% if form.student_portal_enabled.help_text %}
+        <div class="form-text">{{ form.student_portal_enabled.help_text }}</div>
+        {% endif %}
+        {% for error in form.student_portal_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
       </div>
-      <div class="alert alert-info mt-3 mb-0 small">Opt-in only. Run <code>python manage.py send_submission_readiness_alerts --dry-run</code> before enabling the daily 1:00 AM Asia/Manila scheduler.</div>
+      <div class="form-check form-switch mb-3">
+        {{ form.student_portal_period_grades_after_submission }}
+        <label class="form-check-label" for="{{ form.student_portal_period_grades_after_submission.id_for_label }}">
+          {{ form.student_portal_period_grades_after_submission.label }}
+        </label>
+        {% if form.student_portal_period_grades_after_submission.help_text %}
+        <div class="form-text">{{ form.student_portal_period_grades_after_submission.help_text }}</div>
+        {% endif %}
+        {% for error in form.student_portal_period_grades_after_submission.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="form-check form-switch mb-3">
+        {{ form.student_portal_final_grades_after_submission }}
+        <label class="form-check-label" for="{{ form.student_portal_final_grades_after_submission.id_for_label }}">
+          {{ form.student_portal_final_grades_after_submission.label }}
+        </label>
+        {% if form.student_portal_final_grades_after_submission.help_text %}
+        <div class="form-text">{{ form.student_portal_final_grades_after_submission.help_text }}</div>
+        {% endif %}
+        {% for error in form.student_portal_final_grades_after_submission.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="form-check form-switch mb-3">
+        {{ form.student_portal_attendance_details_enabled }}
+        <label class="form-check-label" for="{{ form.student_portal_attendance_details_enabled.id_for_label }}">
+          {{ form.student_portal_attendance_details_enabled.label }}
+        </label>
+        {% if form.student_portal_attendance_details_enabled.help_text %}
+        <div class="form-text">{{ form.student_portal_attendance_details_enabled.help_text }}</div>
+        {% endif %}
+        {% for error in form.student_portal_attendance_details_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="alert alert-light border small mb-0">
+        Student Portal remains read-only in this stage. Activity scores, class rankings, distributions, and draft grades remain hidden.
+      </div>
+    </div>
+    </div>
+  </div>
+
+  <div class="card border-0 shadow-sm settings-card is-collapsed">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-academic-interventions" aria-expanded="false" aria-controls="feature-card-academic-interventions">
+      <strong>Student Academic Intervention Tracking</strong>
+      <span class="toggle-indicator" aria-hidden="true">+</span>
+    </button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-academic-interventions" aria-expanded="false" aria-controls="feature-card-academic-interventions">
+      <span class="settings-card-summary-title">Student Academic Intervention Tracking</span>
+      <span class="settings-card-summary-text">Allow authorized faculty to record academic-intervention decisions and authorized academic heads to monitor them read-only.</span>
+    </button>
+    <div id="feature-card-academic-interventions" class="collapse"><div class="card-body">
+      <div class="form-check form-switch mb-0">
+        {{ form.student_academic_intervention_tracking_enabled }}
+        <label class="form-check-label" for="{{ form.student_academic_intervention_tracking_enabled.id_for_label }}">{{ form.student_academic_intervention_tracking_enabled.label }}</label>
+        <div class="form-text">{{ form.student_academic_intervention_tracking_enabled.help_text }}</div>
+      </div>
+    </div></div>
+  </div>
+  <div class="card border-0 shadow-sm settings-card is-collapsed">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-cml-email" aria-expanded="false" aria-controls="feature-card-cml-email"><strong>CML Change Request Email Notification</strong><span class="toggle-indicator" aria-hidden="true">+</span></button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-cml-email" aria-expanded="false" aria-controls="feature-card-cml-email"><span class="settings-card-summary-title">CML Change Request Email Notification</span><span class="settings-card-summary-text">Notify authorized Campus Admins when faculty submit new class list change requests.</span></button>
+    <div id="feature-card-cml-email" class="collapse"><div class="card-body">
+      <div class="form-check form-switch mb-3">
+        {{ form.cml_change_request_email_enabled }}
+        <label class="form-check-label" for="{{ form.cml_change_request_email_enabled.id_for_label }}">{{ form.cml_change_request_email_enabled.label }}</label>
+        <div class="form-text">{{ form.cml_change_request_email_enabled.help_text }}</div>
+        {% for error in form.cml_change_request_email_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
     </div></div>
   </div>
 
-  <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-non-compliance" aria-expanded="false" aria-controls="feature-card-non-compliance">
-      <strong>Submission Non-Compliance Notices</strong>
-      <span class="toggle-indicator" aria-hidden="true">âŒ„</span>
-    </button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-non-compliance" aria-expanded="false" aria-controls="feature-card-non-compliance">
-      <span class="settings-card-summary-title">Submission Non-Compliance Notices</span>
-      <span class="settings-card-summary-text">Control the three-stage overdue submission notices for faculty, Area Chair, and CAO follow-up.</span>
-    </button>
-    <div id="feature-card-non-compliance" class="collapse">
-    <div class="card-body">
-      <div class="form-check form-switch mb-3">
-        {{ form.submission_non_compliance_notice_enabled }}
-        <label class="form-check-label" for="{{ form.submission_non_compliance_notice_enabled.id_for_label }}">
-          {{ form.submission_non_compliance_notice_enabled.label }}
-        </label>
-        {% if form.submission_non_compliance_notice_enabled.help_text %}
-        <div class="form-text">{{ form.submission_non_compliance_notice_enabled.help_text }}</div>
-        {% endif %}
-        {% for error in form.submission_non_compliance_notice_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-      </div>
-      <div class="row g-3">
-        <div class="col-md-4">
-          <label class="form-label" for="{{ form.submission_non_compliance_notice_interval_days.id_for_label }}">{{ form.submission_non_compliance_notice_interval_days.label }}</label>
-          {{ form.submission_non_compliance_notice_interval_days }}
-          {% if form.submission_non_compliance_notice_interval_days.help_text %}
-          <div class="form-text">{{ form.submission_non_compliance_notice_interval_days.help_text }}</div>
-          {% endif %}
-          {% for error in form.submission_non_compliance_notice_interval_days.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="col-md-4">
-          <label class="form-label" for="{{ form.submission_non_compliance_first_notice_after_days.id_for_label }}">{{ form.submission_non_compliance_first_notice_after_days.label }}</label>
-          {{ form.submission_non_compliance_first_notice_after_days }}
-          {% if form.submission_non_compliance_first_notice_after_days.help_text %}
-          <div class="form-text">{{ form.submission_non_compliance_first_notice_after_days.help_text }}</div>
-          {% endif %}
-          {% for error in form.submission_non_compliance_first_notice_after_days.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="col-md-4">
-          <label class="form-label" for="{{ form.submission_non_compliance_level_interval_days.id_for_label }}">{{ form.submission_non_compliance_level_interval_days.label }}</label>
-          {{ form.submission_non_compliance_level_interval_days }}
-          {% if form.submission_non_compliance_level_interval_days.help_text %}
-          <div class="form-text">{{ form.submission_non_compliance_level_interval_days.help_text }}</div>
-          {% endif %}
-          {% for error in form.submission_non_compliance_level_interval_days.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="col-md-4">
-          <label class="form-label" for="{{ form.submission_non_compliance_max_notice_count.id_for_label }}">{{ form.submission_non_compliance_max_notice_count.label }}</label>
-          {{ form.submission_non_compliance_max_notice_count }}
-          {% if form.submission_non_compliance_max_notice_count.help_text %}
-          <div class="form-text">{{ form.submission_non_compliance_max_notice_count.help_text }}</div>
-          {% endif %}
-          {% for error in form.submission_non_compliance_max_notice_count.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="col-md-8">
-          <label class="form-label" for="{{ form.submission_non_compliance_head_roles.id_for_label }}">{{ form.submission_non_compliance_head_roles.label }}</label>
-          {{ form.submission_non_compliance_head_roles }}
-          {% if form.submission_non_compliance_head_roles.help_text %}
-          <div class="form-text">{{ form.submission_non_compliance_head_roles.help_text }}</div>
-          {% endif %}
-          {% for error in form.submission_non_compliance_head_roles.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="col-12">
-          <label class="form-label" for="{{ form.submission_non_compliance_hr_recipients.id_for_label }}">{{ form.submission_non_compliance_hr_recipients.label }}</label>
-          {{ form.submission_non_compliance_hr_recipients }}
-          {% if form.submission_non_compliance_hr_recipients.help_text %}
-          <div class="form-text">{{ form.submission_non_compliance_hr_recipients.help_text }}</div>
-          {% endif %}
-          {% for error in form.submission_non_compliance_hr_recipients.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-      </div>
-      <div class="alert alert-light border small mb-0 mt-3">
-        <strong>Current NCBA policy:</strong>
-        the existing daily command <code>python manage.py issue_submission_non_compliance_notices</code>
-        checks overdue unsubmitted gradebooks using the scheduler cadence. With the default values,
-        Notice 1 is sent 1 day after the deadline to the faculty only, Notice 2 is sent 2 days after
-        the deadline to the faculty and scoped Area Chair, and Notice 3 is sent 3 days after the
-        deadline to the faculty, scoped Area Chair, and scoped CAO. TeacherMate+ stops automatic
-        notices after the configured maximum notice count. HR is not included in the current NCBA
-        policy. Area Chair and CAO delivery depends on active scoped role assignments and valid email
-        addresses.
-      </div>
-      <div class="alert alert-info border small mb-0 mt-3">
-        {{ form.non_compliance_schedule_preview }}
-      </div>
     </div>
-    </div>
-  </div>
-
-  <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-deadline-policy" aria-expanded="false" aria-controls="feature-card-grade-deadline-policy">
-      <strong>Grade Deadline Enforcement</strong>
-      <span class="toggle-indicator" aria-hidden="true">+</span>
-    </button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-deadline-policy" aria-expanded="false" aria-controls="feature-card-grade-deadline-policy">
-      <span class="settings-card-summary-title">Grade Deadline Enforcement</span>
-      <span class="settings-card-summary-text">Choose whether deadlines only mark non-compliance or automatically close encoding until campus admin approval.</span>
-    </button>
-    <div id="feature-card-grade-deadline-policy" class="collapse">
-    <div class="card-body">
-      <label class="form-label" for="{{ form.grade_deadline_enforcement_policy.id_for_label }}">{{ form.grade_deadline_enforcement_policy.label }}</label>
-      {{ form.grade_deadline_enforcement_policy }}
-      {% if form.grade_deadline_enforcement_policy.help_text %}
-      <div class="form-text">{{ form.grade_deadline_enforcement_policy.help_text }}</div>
-      {% endif %}
-      {% for error in form.grade_deadline_enforcement_policy.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-      <div class="alert alert-light border small mb-0 mt-3">
-        Option 2 blocks activity creation, score encoding, and attendance updates after the deadline. Faculty may still submit a complete gradebook, or file a reopen request from the Summary page.
-      </div>
-    </div>
-    </div>
-  </div>
-
-  <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-distribution" aria-expanded="false" aria-controls="feature-card-grade-distribution">
-      <strong>Faculty Grade Distribution Monitor</strong>
-      <span class="toggle-indicator" aria-hidden="true">âŒ„</span>
-    </button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-distribution" aria-expanded="false" aria-controls="feature-card-grade-distribution">
-      <span class="settings-card-summary-title">Faculty Grade Distribution Monitor</span>
-      <span class="settings-card-summary-text">Set neutral review thresholds for high-grade concentration, exact 100 rates, low variation, and small samples.</span>
-    </button>
-    <div id="feature-card-grade-distribution" class="collapse">
-    <div class="card-body">
-      <div class="row g-3">
-        <div class="col-md-4">
-          <label class="form-label" for="{{ form.grade_distribution_high_grade_band_min.id_for_label }}">{{ form.grade_distribution_high_grade_band_min.label }}</label>
-          {{ form.grade_distribution_high_grade_band_min }}
-          {% if form.grade_distribution_high_grade_band_min.help_text %}
-          <div class="form-text">{{ form.grade_distribution_high_grade_band_min.help_text }}</div>
-          {% endif %}
-          {% for error in form.grade_distribution_high_grade_band_min.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="col-md-4">
-          <label class="form-label" for="{{ form.grade_distribution_high_grade_band_max.id_for_label }}">{{ form.grade_distribution_high_grade_band_max.label }}</label>
-          {{ form.grade_distribution_high_grade_band_max }}
-          {% if form.grade_distribution_high_grade_band_max.help_text %}
-          <div class="form-text">{{ form.grade_distribution_high_grade_band_max.help_text }}</div>
-          {% endif %}
-          {% for error in form.grade_distribution_high_grade_band_max.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="col-md-4">
-          <label class="form-label" for="{{ form.grade_distribution_high_grade_concentration_threshold_percent.id_for_label }}">{{ form.grade_distribution_high_grade_concentration_threshold_percent.label }}</label>
-          {{ form.grade_distribution_high_grade_concentration_threshold_percent }}
-          {% if form.grade_distribution_high_grade_concentration_threshold_percent.help_text %}
-          <div class="form-text">{{ form.grade_distribution_high_grade_concentration_threshold_percent.help_text }}</div>
-          {% endif %}
-          {% for error in form.grade_distribution_high_grade_concentration_threshold_percent.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="col-md-4">
-          <label class="form-label" for="{{ form.grade_distribution_exact_100_threshold_percent.id_for_label }}">{{ form.grade_distribution_exact_100_threshold_percent.label }}</label>
-          {{ form.grade_distribution_exact_100_threshold_percent }}
-          {% if form.grade_distribution_exact_100_threshold_percent.help_text %}
-          <div class="form-text">{{ form.grade_distribution_exact_100_threshold_percent.help_text }}</div>
-          {% endif %}
-          {% for error in form.grade_distribution_exact_100_threshold_percent.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="col-md-4">
-          <label class="form-label" for="{{ form.grade_distribution_low_variation_threshold.id_for_label }}">{{ form.grade_distribution_low_variation_threshold.label }}</label>
-          {{ form.grade_distribution_low_variation_threshold }}
-          {% if form.grade_distribution_low_variation_threshold.help_text %}
-          <div class="form-text">{{ form.grade_distribution_low_variation_threshold.help_text }}</div>
-          {% endif %}
-          {% for error in form.grade_distribution_low_variation_threshold.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="col-md-4">
-          <label class="form-label" for="{{ form.grade_distribution_minimum_student_count_for_flag.id_for_label }}">{{ form.grade_distribution_minimum_student_count_for_flag.label }}</label>
-          {{ form.grade_distribution_minimum_student_count_for_flag }}
-          {% if form.grade_distribution_minimum_student_count_for_flag.help_text %}
-          <div class="form-text">{{ form.grade_distribution_minimum_student_count_for_flag.help_text }}</div>
-          {% endif %}
-          {% for error in form.grade_distribution_minimum_student_count_for_flag.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-      </div>
-      <div class="alert alert-light border small mb-0 mt-3">
-        These settings only control review indicators on the read-only monitor. They do not change grade computation, submissions, locks, or correction workflows.
-      </div>
-    </div>
-    </div>
-  </div>
-
-  <div class="card border-0 shadow-sm settings-card settings-anchor-card is-collapsed" id="class-master-list-ownership-card">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-class-master-list" aria-expanded="false" aria-controls="feature-card-class-master-list">
-      <strong>Class Master List Ownership</strong>
-      <span class="toggle-indicator" aria-hidden="true">⌄</span>
-    </button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-class-master-list" aria-expanded="false" aria-controls="feature-card-class-master-list">
-      <span class="settings-card-summary-title">Class Master List Ownership</span>
-      <span class="settings-card-summary-text">Decide whether class roster maintenance stays admin-only or can be delegated per class during adjustment periods.</span>
-    </button>
-    <div id="feature-card-class-master-list" class="collapse">
-    <div class="card-body">
-      <div class="mb-3">
-        <label class="form-label" for="{{ form.enrollment_ownership_mode.id_for_label }}">{{ form.enrollment_ownership_mode.label }}</label>
-        {{ form.enrollment_ownership_mode }}
-        {% if form.enrollment_ownership_mode.help_text %}
-        <div class="form-text">{{ form.enrollment_ownership_mode.help_text }}</div>
-        {% endif %}
-        {% for error in form.enrollment_ownership_mode.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-      </div>
-      <div class="mb-3">
-        <label class="form-label" for="{{ form.enrollment_student_mode.id_for_label }}">{{ form.enrollment_student_mode.label }}</label>
-        {{ form.enrollment_student_mode }}
-        {% if form.enrollment_student_mode.help_text %}
-        <div class="form-text">{{ form.enrollment_student_mode.help_text }}</div>
-        {% endif %}
-        {% for error in form.enrollment_student_mode.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-      </div>
-      <div class="mb-3">
-        <label class="form-label" for="{{ form.faculty_drp_allowed_through_period.id_for_label }}">{{ form.faculty_drp_allowed_through_period.label }}</label>
-        {{ form.faculty_drp_allowed_through_period }}
-        {% if form.faculty_drp_allowed_through_period.help_text %}
-        <div class="form-text">{{ form.faculty_drp_allowed_through_period.help_text }}</div>
-        {% endif %}
-        {% for error in form.faculty_drp_allowed_through_period.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-      </div>
-      <div class="row g-3">
-        <div class="col-md-4">
-          <label class="form-label" for="{{ form.class_master_list_term.id_for_label }}">{{ form.class_master_list_term.label }}</label>
-          {{ form.class_master_list_term }}
-          {% for error in form.class_master_list_term.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="col-md-4">
-          <label class="form-label" for="{{ form.class_master_list_faculty.id_for_label }}">{{ form.class_master_list_faculty.label }}</label>
-          {{ form.class_master_list_faculty }}
-          {% if form.class_master_list_faculty.help_text %}
-          <div class="form-text">{{ form.class_master_list_faculty.help_text }}</div>
-          {% endif %}
-          {% for error in form.class_master_list_faculty.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="col-md-4">
-          <label class="form-label" for="{{ form.class_master_list_override_mode.id_for_label }}">{{ form.class_master_list_override_mode.label }}</label>
-          {{ form.class_master_list_override_mode }}
-          {% if form.class_master_list_override_mode.help_text %}
-          <div class="form-text">{{ form.class_master_list_override_mode.help_text }}</div>
-          {% endif %}
-          {% for error in form.class_master_list_override_mode.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-      </div>
-      <div class="row g-3 mt-0">
-        <div class="col-md-12">
-          <label class="form-label" for="{{ form.class_master_list_offering.id_for_label }}">{{ form.class_master_list_offering.label }}</label>
-          <div class="class-offering-picker" role="listbox" aria-label="{{ form.class_master_list_offering.label }}">
-            {% if class_master_list_offerings %}
-              {% for offering in class_master_list_offerings %}
-              <label class="class-offering-option">
-                <input
-                  type="checkbox"
-                  name="class_master_list_offering"
-                  value="{{ offering.id }}"
-                  {% if offering.id in selected_offering_ids %}checked{% endif %}
-                >
-                <span>
-                  <span class="class-offering-title">
-                    {{ offering.course.title }} ({{ offering.course.code }}) | {{ offering.section.name }} ({{ offering.section.code }})
-                  </span>
-                  {% with assignments=offering.faculty_assignments.all %}
-                  <span class="class-offering-meta d-block">
-                    {% if assignments %}
-                      (
-                      {% for assignment in assignments %}
-                        {% if assignment.faculty_user %}
-                          <strong>{{ assignment.faculty_user.full_name|default:assignment.faculty_user.username }}</strong>{% if not forloop.last %}, {% endif %}
-                        {% endif %}
-                      {% endfor %}
-                      )
-                    {% else %}
-                      (No active faculty assignment)
-                    {% endif %}
-                  </span>
-                  {% endwith %}
-                </span>
-              </label>
-              {% endfor %}
-            {% else %}
-              <div class="empty-state">
-                No classes match the current tenant, campus, term, and optional faculty filter yet.
-              </div>
-            {% endif %}
-          </div>
-          {% if form.class_master_list_offering.help_text %}
-          <div class="form-text">{{ form.class_master_list_offering.help_text }}</div>
-          {% endif %}
-          {% for error in form.class_master_list_offering.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-        </div>
-      </div>
-      {% if selected_offerings %}
-      <div class="selected-class-preview small mt-3">
-        <div><strong>Selected class preview</strong></div>
-        <ul>
-          {% for offering in selected_offerings %}
-          <li>
-            {{ offering.course.title }} ({{ offering.course.code }}) |
-            {{ offering.section.name }} ({{ offering.section.code }})
-            {% with assignments=offering.faculty_assignments.all %}
-              {% if assignments %}
-                (
-                {% for assignment in assignments %}
-                  {% if assignment.faculty_user %}
-                    <strong>{{ assignment.faculty_user.full_name|default:assignment.faculty_user.username }}</strong>{% if not forloop.last %}, {% endif %}
-                  {% endif %}
-                {% endfor %}
-                )
-              {% endif %}
-            {% endwith %}
-          </li>
-          {% endfor %}
-        </ul>
-      </div>
-      {% endif %}
-      <div class="alert alert-light border small mt-3 mb-3">
-        {% if selected_offerings %}
-          {% if selected_faculty %}
-          Filtered faculty:
-          <strong>{{ selected_faculty.full_name|default:selected_faculty.username }}</strong>.
-          {% endif %}
-          Selected class count:
-          <strong>{{ selected_offerings|length }}</strong>.
-          Current selected rule:
-          <strong>{% if selected_offering_override_mode == "INHERIT_DEFAULT" %}Use tenant default{% elif selected_offering_override_mode == "ADMIN_ONLY" %}Admin Only{% else %}Faculty Allowed{% endif %}</strong>.
-        {% elif selected_faculty and selected_term %}
-          Filtered faculty:
-          <strong>{{ selected_faculty.full_name|default:selected_faculty.username }}</strong>.
-          Select one or more classes under <strong>{{ selected_term.code }}</strong> if you want to store a class-level override.
-        {% elif selected_term %}
-          Select one or more classes under <strong>{{ selected_term.code }}</strong> if you want to store a class-level override in addition to the tenant default.
-        {% else %}
-          Select the term first so TeacherMate+ can narrow the class list to the current tenant, campus, and term scope. Then optionally choose a faculty name to filter the class list even further.
-        {% endif %}
-      </div>
-      <div class="alert alert-light border small mb-0">
-        Use <strong>Faculty Allowed</strong> during adjustment or late-enrollment periods when assigned faculty should add students to the correct class and remove students from the old class after schedule movement. Use <strong>Admin Only</strong> when roster maintenance should stay centralized. Tenant default and class-specific override now work together, the class selector is filtered by the selected tenant, campus, and term, faculty filtering is optional, and each class label now includes the assigned faculty name in parentheses without repeating the already-selected term and academic year.
-      </div>
-    </div>
-    </div>
-  </div>
-
+  </section>
+  <section class="settings-category mb-4" aria-labelledby="settings-administration">
+    <h3 class="h5 mb-3" id="settings-administration">Administration and Security</h3>
+    <div class="settings-card-grid">
   <div class="card border-0 shadow-sm settings-card is-collapsed">
     <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-login-security" aria-expanded="false" aria-controls="feature-card-login-security">
       <strong>Login Security</strong>
@@ -1044,96 +1141,95 @@
     </div>
   </div>
 
+  <div class="card border-0 shadow-sm settings-card is-collapsed" id="clearance-login-policy">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-clearance-login" aria-expanded="false" aria-controls="feature-card-clearance-login"><strong>Automatic Faculty Login Disabling</strong><span class="toggle-indicator" aria-hidden="true">+</span></button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-clearance-login" aria-expanded="false" aria-controls="feature-card-clearance-login"><span class="settings-card-summary-title">Automatic Faculty Login Disabling</span><span class="settings-card-summary-text">Set the delay after official faculty clearance before login is disabled.</span></button>
+    <div id="feature-card-clearance-login" class="collapse"><div class="card-body">
+      <p>Default OFF for each tenant. When enabled, the first successful official clearance PDF for each faculty/campus/term starts a deadline after the configured whole days (minimum 1, default 2), each lasting 24 elapsed hours. Day changes apply to new events only. Previewing and reprinting do not move the deadline. Times display in Asia/Manila.</p>
+      <p>Continuing active/open loading in another campus or term (including the next term at this campus), or another active role, is recorded for MIS review in Audit Logs (CLEARANCE_LOGIN_EXCEPTION). Turning this off permanently cancels pending deadlines without restoring disabled logins. Re-enabling does not revive canceled deadlines or schedule PDFs first generated while OFF. Manual Enable/Disable Login remains available regardless of this policy.</p>
+      <div class="form-check form-switch mb-3">
+        {{ clearance_login_policy_form.enabled }}
+        <label class="form-check-label" for="{{ clearance_login_policy_form.enabled.id_for_label }}">{{ clearance_login_policy_form.enabled.label }}</label>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="{{ clearance_login_policy_form.delay_days.id_for_label }}">{{ clearance_login_policy_form.delay_days.label }}</label>
+        {{ clearance_login_policy_form.delay_days }}
+        <div class="form-text" id="{{ clearance_login_policy_form.delay_days.auto_id }}_helptext">{{ clearance_login_policy_form.delay_days.help_text }}</div>
+      </div>
+      <button type="submit" form="clearance-login-policy-form" class="btn btn-primary">Save clearance login policy</button>
+    </div></div>
+  </div>
   <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-prediction" aria-expanded="false" aria-controls="feature-card-grade-prediction">
-      <strong>Grade Prediction</strong>
-      <span class="toggle-indicator" aria-hidden="true">⌄</span>
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-user-signatures" aria-expanded="false" aria-controls="feature-card-user-signatures">
+      <strong>User Signatures</strong>
+      <span class="toggle-indicator" aria-hidden="true">âŒ„</span>
     </button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-prediction" aria-expanded="false" aria-controls="feature-card-grade-prediction">
-      <span class="settings-card-summary-title">Grade Prediction</span>
-      <span class="settings-card-summary-text">Enable unofficial prediction, what-if simulation, at-risk flags, and the target-needed calculation.</span>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-user-signatures" aria-expanded="false" aria-controls="feature-card-user-signatures">
+      <span class="settings-card-summary-title">User Signatures</span>
+      <span class="settings-card-summary-text">Allow faculty and governance users to store encrypted signature images and place them on approved printable documents.</span>
     </button>
-    <div id="feature-card-grade-prediction" class="collapse">
+    <div id="feature-card-user-signatures" class="collapse">
     <div class="card-body">
       <div class="form-check form-switch mb-3">
-        {{ form.grade_prediction_enabled }}
-        <label class="form-check-label" for="{{ form.grade_prediction_enabled.id_for_label }}">
-          {{ form.grade_prediction_enabled.label }}
+        {{ form.user_signatures_enabled }}
+        <label class="form-check-label" for="{{ form.user_signatures_enabled.id_for_label }}">
+          {{ form.user_signatures_enabled.label }}
         </label>
-        {% if form.grade_prediction_enabled.help_text %}
-        <div class="form-text">{{ form.grade_prediction_enabled.help_text }}</div>
+        {% if form.user_signatures_enabled.help_text %}
+        <div class="form-text">{{ form.user_signatures_enabled.help_text }}</div>
         {% endif %}
-        {% for error in form.grade_prediction_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        {% for error in form.user_signatures_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
       </div>
-
-      <div class="mb-3">
-        <label class="form-label" for="{{ form.grade_prediction_roles.id_for_label }}">{{ form.grade_prediction_roles.label }}</label>
-        {{ form.grade_prediction_roles }}
-        {% if form.grade_prediction_roles.help_text %}<div class="form-text">{{ form.grade_prediction_roles.help_text }}</div>{% endif %}
-        {% for error in form.grade_prediction_roles.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-      </div>
-
       <div class="form-check form-switch mb-3">
-        {{ form.grade_prediction_what_if_enabled }}
-        <label class="form-check-label" for="{{ form.grade_prediction_what_if_enabled.id_for_label }}">
-          {{ form.grade_prediction_what_if_enabled.label }}
+        {{ form.user_signatures_final_clearance_enabled }}
+        <label class="form-check-label" for="{{ form.user_signatures_final_clearance_enabled.id_for_label }}">
+          {{ form.user_signatures_final_clearance_enabled.label }}
         </label>
-        {% if form.grade_prediction_what_if_enabled.help_text %}
-        <div class="form-text">{{ form.grade_prediction_what_if_enabled.help_text }}</div>
+        {% if form.user_signatures_final_clearance_enabled.help_text %}
+        <div class="form-text">{{ form.user_signatures_final_clearance_enabled.help_text }}</div>
         {% endif %}
-        {% for error in form.grade_prediction_what_if_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        {% for error in form.user_signatures_final_clearance_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
       </div>
-
-      <div class="mb-3">
-        <label class="form-label" for="{{ form.grade_prediction_what_if_roles.id_for_label }}">{{ form.grade_prediction_what_if_roles.label }}</label>
-        {{ form.grade_prediction_what_if_roles }}
-        {% if form.grade_prediction_what_if_roles.help_text %}<div class="form-text">{{ form.grade_prediction_what_if_roles.help_text }}</div>{% endif %}
-        {% for error in form.grade_prediction_what_if_roles.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      <div class="form-check form-switch mb-0">
+        {{ form.user_signatures_correction_report_enabled }}
+        <label class="form-check-label" for="{{ form.user_signatures_correction_report_enabled.id_for_label }}">
+          {{ form.user_signatures_correction_report_enabled.label }}
+        </label>
+        {% if form.user_signatures_correction_report_enabled.help_text %}
+        <div class="form-text">{{ form.user_signatures_correction_report_enabled.help_text }}</div>
+        {% endif %}
+        {% for error in form.user_signatures_correction_report_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
       </div>
-
-      <div class="prediction-controls">
-        <div class="prediction-primary-grid">
-          <div>
-            <div class="form-check form-switch mb-0">
-              {{ form.grade_prediction_at_risk_enabled }}
-              <label class="form-check-label" for="{{ form.grade_prediction_at_risk_enabled.id_for_label }}">{{ form.grade_prediction_at_risk_enabled.label }}</label>
-            </div>
-            {% for error in form.grade_prediction_at_risk_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-          </div>
-          <div>
-            <label class="form-label" for="{{ form.grade_prediction_default_assumption.id_for_label }}">{{ form.grade_prediction_default_assumption.label }}</label>
-            {{ form.grade_prediction_default_assumption }}
-            {% if form.grade_prediction_default_assumption.help_text %}<div class="form-text">{{ form.grade_prediction_default_assumption.help_text }}</div>{% endif %}
-            {% for error in form.grade_prediction_default_assumption.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-          </div>
-        </div>
-        <div class="prediction-toggle-grid">
-          <div>
-            <div class="form-check form-switch mb-0">
-              {{ form.grade_prediction_show_best_case }}
-              <label class="form-check-label" for="{{ form.grade_prediction_show_best_case.id_for_label }}">{{ form.grade_prediction_show_best_case.label }}</label>
-            </div>
-            {% for error in form.grade_prediction_show_best_case.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-          </div>
-          <div>
-            <div class="form-check form-switch mb-0">
-              {{ form.grade_prediction_show_worst_case }}
-              <label class="form-check-label" for="{{ form.grade_prediction_show_worst_case.id_for_label }}">{{ form.grade_prediction_show_worst_case.label }}</label>
-            </div>
-            {% for error in form.grade_prediction_show_worst_case.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-          </div>
-          <div>
-            <div class="form-check form-switch mb-0">
-              {{ form.grade_prediction_show_target_needed }}
-              <label class="form-check-label" for="{{ form.grade_prediction_show_target_needed.id_for_label }}">{{ form.grade_prediction_show_target_needed.label }}</label>
-            </div>
-            {% for error in form.grade_prediction_show_target_needed.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-          </div>
-        </div>
-      </div>
-
       <div class="alert alert-light border small mt-3 mb-0">
-        Prediction is unofficial and read-only. It uses the same grading template structure and formula path as the official grade engine, but never writes to the gradebook.
+        Signature files are encrypted before storage. Users must still confirm their current password when uploading, replacing, or removing a stored signature from their account profile.
+      </div>
+    </div>
+    </div>
+  </div>
+
+  <div class="card border-0 shadow-sm settings-card is-collapsed">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-sis-api" aria-expanded="false" aria-controls="feature-card-sis-api">
+      <strong>SIS / API Integration</strong>
+      <span class="toggle-indicator" aria-hidden="true">+</span>
+    </button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-sis-api" aria-expanded="false" aria-controls="feature-card-sis-api">
+      <span class="settings-card-summary-title">SIS / API Integration</span>
+      <span class="settings-card-summary-text">Control whether external SIS or AIMS clients may read submitted periodic grades through the tenant API.</span>
+    </button>
+    <div id="feature-card-sis-api" class="collapse">
+    <div class="card-body">
+      <div class="form-check form-switch mb-3">
+        {{ form.sis_periodic_grades_api_enabled }}
+        <label class="form-check-label" for="{{ form.sis_periodic_grades_api_enabled.id_for_label }}">
+          {{ form.sis_periodic_grades_api_enabled.label }}
+        </label>
+        {% if form.sis_periodic_grades_api_enabled.help_text %}
+        <div class="form-text">{{ form.sis_periodic_grades_api_enabled.help_text }}</div>
+        {% endif %}
+        {% for error in form.sis_periodic_grades_api_enabled.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="alert alert-light border small mb-0">
+        Keep this off for colleges that do not need SIS integration. When enabled, clients still need a valid tenant API key and only submitted periodic grades are returned.
       </div>
     </div>
     </div>
@@ -1174,61 +1270,6 @@
   </div>
 
   <div class="card border-0 shadow-sm settings-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed has-subtitle" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-release" aria-expanded="false" aria-controls="feature-card-grade-release">
-      <span class="settings-card-toggle-copy">
-        <span class="settings-card-toggle-topline">
-          <strong>Official Grade Release to Faculty</strong>
-        </span>
-        <span class="settings-card-toggle-subtitle">Control when official periodic grades and final grades may appear in the Faculty Portal.</span>
-      </span>
-      <span class="toggle-indicator" aria-hidden="true">âŒ„</span>
-    </button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-grade-release" aria-expanded="false" aria-controls="feature-card-grade-release">
-      <span class="settings-card-summary-title">Official Grade Release to Faculty</span>
-      <span class="settings-card-summary-text">Control when official periodic grades and final grades may appear in the Faculty Portal.</span>
-    </button>
-    <div id="feature-card-grade-release" class="collapse">
-    <div class="card-body">
-      <div class="form-check form-switch mb-3">
-        {{ form.faculty_official_period_grades_after_deadline }}
-        <label class="form-check-label" for="{{ form.faculty_official_period_grades_after_deadline.id_for_label }}">
-          {{ form.faculty_official_period_grades_after_deadline.label }}
-        </label>
-        {% if form.faculty_official_period_grades_after_deadline.help_text %}
-        <div class="form-text">{{ form.faculty_official_period_grades_after_deadline.help_text }}</div>
-        {% endif %}
-        {% for error in form.faculty_official_period_grades_after_deadline.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-      </div>
-
-      <div class="form-check form-switch mb-3">
-        {{ form.faculty_official_period_grades_after_submission }}
-        <label class="form-check-label" for="{{ form.faculty_official_period_grades_after_submission.id_for_label }}">
-          {{ form.faculty_official_period_grades_after_submission.label }}
-        </label>
-        {% if form.faculty_official_period_grades_after_submission.help_text %}
-        <div class="form-text">{{ form.faculty_official_period_grades_after_submission.help_text }}</div>
-        {% endif %}
-        {% for error in form.faculty_official_period_grades_after_submission.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-      </div>
-
-      <div class="form-check form-switch mb-0">
-        {{ form.faculty_official_final_grades_after_deadline }}
-        <label class="form-check-label" for="{{ form.faculty_official_final_grades_after_deadline.id_for_label }}">
-          {{ form.faculty_official_final_grades_after_deadline.label }}
-        </label>
-        {% if form.faculty_official_final_grades_after_deadline.help_text %}
-        <div class="form-text">{{ form.faculty_official_final_grades_after_deadline.help_text }}</div>
-        {% endif %}
-        {% for error in form.faculty_official_final_grades_after_deadline.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-      </div>
-
-      <div class="alert alert-light border small mt-3 mb-0">
-        These controls affect official computed grades only. Prediction remains unofficial and continues to use its own feature card above.
-      </div>
-    </div>
-    </div>
-  </div>
-  <div class="card border-0 shadow-sm settings-card is-collapsed">
     <button class="card-header settings-card-toggle collapsed has-subtitle" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-help-guide" aria-expanded="false" aria-controls="feature-card-help-guide">
       <span class="settings-card-toggle-copy">
         <span class="settings-card-toggle-topline">
@@ -1257,16 +1298,8 @@
       </div>
     </div>
   </div>
-  {% if correction_reminder_form %}
-  <div id="correction-reminders-card" class="card border-0 shadow-sm settings-card settings-anchor-card is-collapsed">
-    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-correction-reminders" aria-expanded="false" aria-controls="feature-card-correction-reminders"><strong>Grade Correction Email Reminders</strong><span class="toggle-indicator" aria-hidden="true">+</span></button>
-    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-correction-reminders" aria-expanded="false" aria-controls="feature-card-correction-reminders"><span class="settings-card-summary-title">Grade Correction Email Reminders</span><span class="settings-card-summary-text">Remind authorized current-step approvers on your tenant's schedule. Default: daily at 08:00 Asia/Manila.</span></button>
-    <div id="feature-card-correction-reminders" class="collapse"><div class="card-body">
-      {% include "admin_portal/tools/_correction_reminder_fields.html" with form=correction_reminder_form submit_form_id="correction-reminder-settings" %}
-    </div></div>
-  </div>
-  {% endif %}
-  </div>
+    </div>
+  </section>
 
   <div class="settings-footer">
     <button class="btn btn-primary" type="submit">Save Feature Settings</button>

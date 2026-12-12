@@ -20,6 +20,7 @@ DASHBOARD_POLL_PATHS = {
     "/admin-portal/dashboard/reopen-card/",
     "/admin-portal/dashboard/assignment-acceptance/summary/",
     "/admin-portal/dashboard/assignment-acceptance/details/",
+    "/admin-portal/dashboard/faculty-account-review/details/",
 }
 
 

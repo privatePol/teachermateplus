@@ -718,6 +718,56 @@ class FacultyDashboardReportingTests(TestCase):
         for user in (pending, elsewhere, other_role, staff):
             self.assertNotContains(report, user.email)
 
+    def test_account_drawer_matches_campus_counts_and_paginates(self):
+        campus, _, _ = self.multi_campus_cml()
+        for index in range(26):
+            self.faculty(f"drawer-{index:02d}", campus=campus)
+        other = self.faculty("other-campus-account")
+        dashboard = self.dashboard(campus_scope="authorized")
+        summary = {row["id"]: row["count"] for row in dashboard.context["faculty_account_review"]["campuses"]}
+        self.assertEqual(summary[campus.pk], 26)
+        self.assertContains(dashboard, f'data-campus-id="{campus.pk}"')
+        self.assertNotContains(dashboard, "drawer-00@example.test")
+        url = reverse("admin_portal:faculty_account_review_details")
+        params = {"campus_scope": "authorized", "campus_id": campus.pk}
+        first = self.client.get(url, params)
+        self.assertContains(first, "26 accounts for IT/MIS review")
+        self.assertContains(first, 'data-details-page="2"')
+        self.assertEqual(len(first.context["page_obj"]), 25)
+        self.assertNotContains(first, other.email)
+        self.assertIn("no-store", first.headers["Cache-Control"])
+        second = self.client.get(url, {**params, "page": 2})
+        self.assertContains(second, "drawer-25@example.test")
+        self.assertEqual(len(second.context["page_obj"]), 1)
+
+    def test_account_drawer_rejects_scope_overrides_and_revoked_access(self):
+        campus, _, _ = self.multi_campus_cml()
+        other_tenant = type(self.tenant).objects.create(code="OTHER", name="Other tenant")
+        external = Campus.objects.create(tenant=other_tenant, code="OTHER", name="Other campus")
+        url = reverse("admin_portal:faculty_account_review_details")
+        params = {"campus_scope": "authorized", "campus_id": campus.pk}
+        self.dashboard(campus_scope="authorized")
+        for restricted in (
+            {"campus_id": campus.pk},
+            {**params, "campus_id": external.pk},
+            {**params, "campus_id": "invalid"},
+            {"campus_scope": "authorized"},
+            {**params, "scope_tenant_id": other_tenant.pk, "scope_campus_id": external.pk},
+        ):
+            with self.subTest(params=restricted):
+                self.assertEqual(self.client.get(url, restricted).status_code, 403)
+        self.assertEqual(self.client.session[ScopeService.SESSION_CAMPUS_KEY], self.campus.pk)
+        self.assertEqual(self.client.get(url, params).status_code, 200)
+        UserPermission.objects.create(
+            user=self.admin_user, permission=Permission.objects.get(code="users.read"),
+            tenant=self.tenant, campus=campus, grant_type="DENY",
+        )
+        self.assertEqual(self.client.get(url, params).status_code, 403)
+        allowed = {**params, "campus_id": self.campus.pk}
+        self.assertEqual(self.client.get(url, allowed).status_code, 200)
+        SystemSettingService.set(self.flags[0], False, tenant_id=self.tenant.pk, value_type="BOOL")
+        self.assertEqual(self.client.get(url, allowed).status_code, 403)
+
     def test_dean_with_inactive_scope_cannot_fall_back_to_unrelated_area_chairs(self):
         outside = Department.objects.create(tenant=self.tenant, campus=self.campus, code="UNSUP", name="Unsupervised")
         outside_program = Program.objects.create(
@@ -755,6 +805,10 @@ class FacultyDashboardReportingTests(TestCase):
         report_url = reverse("admin_portal:faculty_account_review")
         self.assertContains(self.client.get(report_url), inside_account.email)
         self.assertNotContains(self.client.get(report_url), unassigned.email)
+        drawer_url = reverse("admin_portal:faculty_account_review_details")
+        drawer_params = {"campus_id": self.campus.pk}
+        self.assertContains(self.client.get(drawer_url, drawer_params), inside_account.email)
+        self.assertNotContains(self.client.get(drawer_url, drawer_params), unassigned.email)
 
         Department.objects.filter(pk=self.department.pk).update(is_active=False)
         for params in ({}, {"campus_scope": "authorized"}):
@@ -766,6 +820,7 @@ class FacultyDashboardReportingTests(TestCase):
                 self.assertEqual([row["total"] for row in self.poll(token, **params).json()["campuses"]], [0])
                 self.assertNotContains(self.poll(token, details=True, **params), pending.first_name)
                 self.assertNotContains(self.client.get(report_url, params), unassigned.email)
+                self.assertNotContains(self.client.get(drawer_url, {**params, **drawer_params}), inside_account.email)
 
         UserRole.objects.filter(user=self.admin_user, role=dean).update(campus=None, department=None)
         unrestricted_dean = self.dashboard(campus_scope="authorized")
@@ -905,9 +960,15 @@ class FacultyDashboardReportingTests(TestCase):
         summary = response.context["assignment_acceptance"]
         self.assertEqual([(row["code"], row["complete"], row["total"]) for row in summary["campuses"]],
                          [(self.campus.code, 1, 1), (campus.code, 1, 2)])
-        details = self.poll(response.context["assignment_acceptance_token"], details=True, campus_scope="authorized")
+        token = response.context["assignment_acceptance_token"]
+        details = self.poll(token, details=True, campus_scope="authorized", campus_id=campus.pk)
         self.assertEqual([(row["campus_code"], row["faculty_user_id"]) for row in details.context["page_obj"]],
                          [(campus.code, self.faculty_user.id)])
+        self.assertContains(
+            self.poll(token, details=True, campus_scope="authorized", campus_id=self.campus.pk),
+            "No outstanding assignment acceptance",
+        )
+        self.assertEqual(self.poll(token, details=True, campus_scope="authorized", campus_id="invalid").status_code, 403)
 
     @override_settings(SESSION_SAVE_EVERY_REQUEST=True)
     def test_poll_direct_deny_scope_change_and_idle_deadline(self):

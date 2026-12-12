@@ -1,3 +1,8 @@
+## Admin Portal dashboard and feature settings (2026-12-12)
+
+- Faculty account review and assignment acceptance use campus cards. The account count opens the existing paginated candidate selector restricted to the requested authorized campus. The acceptance drawer validates its existing scope token before applying a campus filter. Dashboard drawer reads are uncached and cannot change the selected tenant or campus.
+- Acceptance polling retains its five-minute interval and updates the campus cards in place. Configurable Features keeps existing controls and POST endpoints in five sections. The clearance login policy retains its separate form, CSRF token, authorization and defaults under Administration and Security.
+
 ## 2026-12-12 – Admin Portal remediation boundaries
 
 - Enrollment applies the same campus, tenant and department scope to option lookups, selected-option hydration and filtered results. Initial navigation still skips result queries.

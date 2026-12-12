@@ -1,3 +1,11 @@
+## 2026-12-12 - Admin Portal UI polish
+
+- Candidate: D:\codex-worktrees\TMP-Admin-Portal-Consolidated-Improvements, feat/admin-portal-consolidated-improvements, HEAD 3a13a2e98cd9224a67ece5b267847ac3276443fd. Both remote branches matched this baseline at preflight. Changes are unstaged. The enrollment_table.html status entry is preexisting cached metadata and has no content difference.
+- Completed UI-01 through UI-04: dashboard campus cards and on-demand account/acceptance drawers; preserved acceptance polling, full account report, eligibility and permissions; categorized settings and kept clearance login disabling on its existing independent form.
+- Changed: dashboard.py, urls.py, dashboard.js, dashboard.html and two campus/detail partials; core middleware for read-only drawer scope; configurable_features.html, login_control_views.py and views.py for clearance form presentation and unique IDs; two focused test files, help_guide.py, guide.html, CHANGE_LOG.md, TEACHERMATEPLUS_CONTEXT.md and this handoff.
+- Validation: 19 focused tests passed together on disposable SQLite with the required faculty portal permission seed; the remaining settings rendering test passed after correcting its legacy inline stylesheet assertion to check the linked stylesheet. Headless Edge passed at 1366 and 390 px using local fixtures, including drawer permissions through actual test-client endpoints, close and focus behavior, the five-minute refresh callback, all settings cards and form ownership. Django check, migration drift, read-only migration plan, JavaScript syntax and Git whitespace passed. No migration change or normal migration application. No Staging runtime validation of the polish.
+- Next: prepare a selective commit for this exact UI diff when separately authorized. Keep the original Departmental Exam Builder worktree intact. No staging, commit, push, promotion, deployment or restart was performed.
+
 ## 2026-12-12 – Learning Insights dean scope regression
 
 - In `D:\codex-worktrees\TMP-Admin-Portal-Consolidated-Improvements` on `feat/admin-portal-consolidated-improvements` at `664a1ea83651b115f60b626d61e75599cf14a26f`, Learning Insights now resolves active department IDs for an authorized campus-wide College Dean before applying Area Chair supervision. A restricted dean with no active departments still receives an empty result.

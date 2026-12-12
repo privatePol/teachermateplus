@@ -1,3 +1,8 @@
+## 2026-12-12 - Admin Portal dashboard and settings polish
+
+- Show campus metrics as compact cards and open account review and outstanding acceptance details by campus. Details reuse established permissions, supervision scope, selectors and pagination.
+- Keep the full account report and five-minute acceptance refresh. Group Configurable Features into five categories and place Automatic Faculty Login Disabling under Administration and Security without changing settings or save behavior.
+
 ## 2026-12-12 – Admin Portal targeted remediation
 
 - Enrollment options and applied lists enforce effective campus and department access within the selected tenant. An unauthorized selection cannot populate offering or section labels or enrollment totals.

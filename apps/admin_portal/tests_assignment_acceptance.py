@@ -1,9 +1,12 @@
 import re
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 from django.conf import settings
+from django.contrib.staticfiles import finders
 from django.db import connection
+from django.templatetags.static import static
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -1117,7 +1120,18 @@ class AdminFacultyAssignmentAcceptanceViewTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         content = response.content.decode()
+        self.assertContains(response, 'class="settings-category mb-4"', count=5)
+        self.assertContains(response, 'id="clearance-login-policy-form"', count=1)
+        self.assertContains(response, 'form="clearance-login-policy-form"', count=3)
+        self.assertContains(response, 'id="id_clearance_login_enabled"', count=1)
+        self.assertContains(response, 'id="id_clearance_login_delay_days"', count=1)
         expected_cards = (
+            (
+                "feature-card-clearance-login",
+                "Automatic Faculty Login Disabling",
+                "Set the delay after official faculty clearance",
+                "delay_days",
+            ),
             (
                 "feature-card-academic-interventions",
                 "Student Academic Intervention Tracking",
@@ -1157,11 +1171,11 @@ class AdminFacultyAssignmentAcceptanceViewTests(TestCase):
             self.assertIn(description, content)
             self.assertIn(f'name="{field_name}"', content)
 
+        stylesheet = "admin_portal/feature_settings.css"
+        self.assertContains(response, f'<link rel="stylesheet" href="{static(stylesheet)}">', html=True)
+        palette = Path(finders.find(stylesheet)).read_text(encoding="utf-8")
         for palette_position in range(1, 5):
-            self.assertContains(
-                response,
-                f".settings-card:nth-of-type(19n + {palette_position}) .card-header",
-            )
+            self.assertIn(f".settings-card:nth-of-type(19n + {palette_position}) .card-header", palette)
         self.assertContains(response, "Enable Exit Pulse")
         self.assertContains(response, "Enable Orientation Feedback Surveys")
         self.assertContains(response, "Submission Readiness Email Alerts", count=2)

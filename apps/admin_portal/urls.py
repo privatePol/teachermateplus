@@ -217,6 +217,8 @@ urlpatterns = [
     path("api/v1/sis/periodic-grades/", sis_periodic_grades_api_view, name="sis_periodic_grades_api"),
     path("api/sis/periodic-grades/", sis_periodic_grades_api_view, name="sis_periodic_grades_api_alias"),
     path("admin-portal/dashboard/faculty-account-review/", faculty_account_review_view, name="faculty_account_review"),
+    path("admin-portal/dashboard/faculty-account-review/details/", faculty_account_review_view,
+         {"drawer": True}, name="faculty_account_review_details"),
     path("admin-portal/dashboard/assignment-acceptance/summary/", assignment_acceptance_summary_view, name="assignment_acceptance_summary"),
     path("admin-portal/dashboard/assignment-acceptance/details/", assignment_acceptance_details_view, name="assignment_acceptance_details"),
     path("admin-portal/dashboard/", dashboard_view, name="dashboard"),

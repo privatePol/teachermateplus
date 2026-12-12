@@ -12,21 +12,28 @@
   @media (max-width: 991.98px) {
     .dashboard-summary.has-account-review { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
-  #assignment-acceptance-drawer {
+  .dashboard-campus-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .45rem; }
+  .dashboard-campus-card {
+    display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap;
+    padding: .45rem .65rem; border: 1px solid #c5d8ca; border-radius: .65rem; background: #f1f7f3; color: #214d35;
+  }
+  .dashboard-campus-name { flex: 1 1 4rem; overflow-wrap: anywhere; }
+  .dashboard-campus-metric { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .dashboard-report-drawer {
     --bs-offcanvas-width: min(100vw, 38rem);
     --bs-offcanvas-color: #f6f8fc;
     --bs-offcanvas-bg: #243043;
   }
-  #assignment-acceptance-drawer table {
+  .dashboard-report-drawer table {
     --bs-table-bg: transparent;
     --bs-table-color: #f6f8fc;
     --bs-table-border-color: #adb9c8;
   }
   @supports (backdrop-filter: blur(12px)) {
-    #assignment-acceptance-drawer { --bs-offcanvas-bg: rgba(27, 37, 53, .92); backdrop-filter: blur(12px); }
+    .dashboard-report-drawer { --bs-offcanvas-bg: rgba(27, 37, 53, .88); backdrop-filter: blur(12px); }
   }
   @media (prefers-reduced-motion: reduce) {
-    #assignment-acceptance-drawer { transition: none; }
+    .dashboard-report-drawer { transition: none; }
   }
   .dashboard-columns { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .dashboard-column { align-content: start; }
@@ -219,24 +226,37 @@
         </div>
       </div>{% endif %}
       {% if account_reporting %}
-      <div class="metric-card">
+      <div class="metric-card" id="faculty-account-review"
+           data-details-url="{% url 'admin_portal:faculty_account_review_details' %}{% if account_reporting.all_campuses %}?campus_scope=authorized{% endif %}">
         <div class="card-body">
           <div class="metric-label text-uppercase">FACULTY ACCOUNTS THAT SHOULD BE DISABLED</div>
           {% if faculty_account_review.configured %}
             <p class="metric-value">{{ faculty_account_review.total }}</p>
-            <ul class="list-unstyled small mb-2">
-              {% for campus in faculty_account_review.campuses %}<li>{{ campus.code }} &mdash; {{ campus.count }}</li>{% endfor %}
+            <ul class="dashboard-campus-grid list-unstyled mb-2">
+              {% for campus in faculty_account_review.campuses %}
+                <li class="dashboard-campus-card">
+                  <span class="dashboard-campus-name">{{ campus.name }}</span>
+                  <button type="button" class="admin-action-pill dashboard-campus-metric" data-bs-toggle="offcanvas"
+                          data-bs-target="#faculty-account-review-drawer" aria-controls="faculty-account-review-drawer"
+                          data-campus-id="{{ campus.id }}" aria-label="{{ campus.count }} accounts for review at {{ campus.name }}">
+                    {{ campus.count }}
+                  </button>
+                </li>
+              {% endfor %}
             </ul>
           {% else %}
             <p class="small mb-2">Unavailable. Configure the active AY and term.</p>
           {% endif %}
+          <p class="small mb-0" data-account-status role="status"></p>
           <p class="small">{{ account_reporting.scope_label }}{% if account_reporting.supervision_label %} &middot; {{ account_reporting.supervision_label }}{% endif %}</p>
-          <a href="{% url 'admin_portal:faculty_account_review' %}{% if account_reporting.all_campuses %}?campus_scope=authorized{% endif %}">View Report</a>
-          {% if account_reporting.all_campuses %}
-            <a class="ms-2" href="{% url 'admin_portal:dashboard' %}">Selected Campus</a>
-          {% elif account_reporting.may_choose_all %}
-            <a class="ms-2" href="?campus_scope=authorized">All Authorized Campuses</a>
-          {% endif %}
+          <div class="d-flex flex-wrap gap-2">
+            <a class="admin-action-pill" href="{% url 'admin_portal:faculty_account_review' %}{% if account_reporting.all_campuses %}?campus_scope=authorized{% endif %}">View Report</a>
+            {% if account_reporting.all_campuses %}
+              <a class="admin-action-pill" href="{% url 'admin_portal:dashboard' %}">Selected Campus</a>
+            {% elif account_reporting.may_choose_all %}
+              <a class="admin-action-pill" href="?campus_scope=authorized">All Authorized Campuses</a>
+            {% endif %}
+          </div>
         </div>
       </div>
       {% endif %}
@@ -358,26 +378,24 @@
             <h4 class="text-uppercase">Faculty Assignment Acceptance</h4>
             <p class="small">{{ acceptance_reporting.scope_label }}{% if acceptance_reporting.supervision_label %} &middot; {{ acceptance_reporting.supervision_label }}{% endif %}</p>
             <div data-acceptance-content>
-              <div data-acceptance-counts>
-                {% if assignment_acceptance.configured %}
-                  <ul class="list-unstyled mb-2">
-                    {% for campus in assignment_acceptance.campuses %}
-                      <li>{{ campus.code }} &mdash; {{ campus.complete }}/{{ campus.total }}</li>
-                    {% endfor %}
-                  </ul>
-                {% else %}
-                  <p>Unavailable. Configure the active AY and term.</p>
+              <ul class="dashboard-campus-grid list-unstyled mb-2" data-acceptance-counts{% if not assignment_acceptance.configured %} hidden{% endif %}>
+                {% for campus in assignment_acceptance.campuses %}
+                  {% include "admin_portal/_assignment_acceptance_campus.html" %}
+                {% endfor %}
+              </ul>
+              <template data-acceptance-card>{% include "admin_portal/_assignment_acceptance_campus.html" %}</template>
+              <p data-acceptance-unavailable{% if assignment_acceptance.configured %} hidden{% endif %}>Unavailable. Configure the active AY and term.</p>
+              <time class="small d-block" data-acceptance-checked>Last checked {{ assignment_acceptance.checked_at }}</time>
+              <div class="d-flex flex-wrap gap-2 mt-2">
+                <button class="admin-action-pill" type="button" data-bs-toggle="offcanvas" data-bs-target="#assignment-acceptance-drawer" aria-controls="assignment-acceptance-drawer">View Report</button>
+                {% if acceptance_reporting.all_campuses %}
+                  <a class="admin-action-pill" href="{% url 'admin_portal:dashboard' %}#assignment-acceptance">Selected Campus</a>
+                {% elif acceptance_reporting.may_choose_all %}
+                  <a class="admin-action-pill" href="?campus_scope=authorized#assignment-acceptance">All Authorized Campuses</a>
                 {% endif %}
               </div>
-              <time class="small d-block" data-acceptance-checked>Last checked {{ assignment_acceptance.checked_at }}</time>
-              <a href="#assignment-acceptance-drawer" data-bs-toggle="offcanvas" aria-controls="assignment-acceptance-drawer">View</a>
             </div>
             <p class="small mb-1" data-acceptance-status role="status"></p>
-            {% if acceptance_reporting.all_campuses %}
-              <a href="{% url 'admin_portal:dashboard' %}#assignment-acceptance">Selected Campus</a>
-            {% elif acceptance_reporting.may_choose_all %}
-              <a href="?campus_scope=authorized#assignment-acceptance">All Authorized Campuses</a>
-            {% endif %}
           </section>
           {% endif %}
           </div>
@@ -511,13 +529,22 @@
 
 {% block extra_js %}
 {{ block.super }}
+{% if account_reporting %}
+<div class="offcanvas offcanvas-end dashboard-report-drawer" tabindex="-1" id="faculty-account-review-drawer" aria-labelledby="faculty-account-review-title">
+  <div class="offcanvas-header">
+    <h2 class="offcanvas-title h5" id="faculty-account-review-title">Faculty Accounts That Should Be Disabled</h2>
+    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+  </div>
+  <div class="offcanvas-body" data-report-details aria-live="polite"></div>
+</div>
+{% endif %}
 {% if acceptance_reporting %}
-<div class="offcanvas offcanvas-end" tabindex="-1" id="assignment-acceptance-drawer" aria-labelledby="assignment-acceptance-title">
+<div class="offcanvas offcanvas-end dashboard-report-drawer" tabindex="-1" id="assignment-acceptance-drawer" aria-labelledby="assignment-acceptance-title">
   <div class="offcanvas-header">
     <h2 class="offcanvas-title h5" id="assignment-acceptance-title">Outstanding Faculty Assignment Acceptance</h2>
     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close"></button>
   </div>
-  <div class="offcanvas-body" data-acceptance-details aria-live="polite"></div>
+  <div class="offcanvas-body" data-report-details aria-live="polite"></div>
 </div>
 {% endif %}
 <script src="{% static 'admin_portal/dashboard.js' %}" defer></script>
