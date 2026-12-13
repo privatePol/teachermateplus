@@ -1,3 +1,7 @@
+## 2026-12-13 - Grading Period Locks button consistency
+
+- Equalize the Edit, Lock and Reopen row buttons while retaining the existing actions and confirmation form.
+
 ## 2026-12-13 - Grading Period Locks action return filters
 
 - Lock and Reopen return to the current filtered list, including after a recoverable Reopen error. Edit keeps its existing return flow.

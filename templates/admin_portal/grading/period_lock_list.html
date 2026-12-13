@@ -1,5 +1,18 @@
 {% extends "admin_portal/base.html" %}
 
+{% block extra_head %}
+{{ block.super }}
+<style>
+  .period-lock-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 5rem;
+    white-space: nowrap;
+  }
+</style>
+{% endblock %}
+
 {% block admin_content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h2 class="h5 mb-0">Grading Period Locks</h2>

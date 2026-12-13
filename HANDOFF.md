@@ -1,3 +1,10 @@
+## 2026-12-13 - Grading Period Locks button consistency
+
+- Candidate: feat/admin-portal-consolidated-improvements, HEAD 59c71031ff7df7611f351647e09b1f81b967f864, isolated TMP-Admin-Portal-Consolidated-Improvements worktree. Changes are unstaged.
+- Changed period_lock_list.html and period_lock_table.html for equal, centered row buttons. Updated change log, context and handoff. No backend, authorization or workflow changes.
+- Edge measured 80 x 31 CSS px and 4 px gaps at 1440 and 390 px. No page or button overflow. Django system, migration drift and plan, and Git whitespace checks passed. Existing 18-test evidence reused. No migrations required or applied.
+- Next: selective staging when authorized. Preserve original DEB work and obtain Staging acceptance on the final candidate before main promotion. No commit, push, deployment or restart occurred.
+
 ## 2026-12-13 - Grading Period Locks action filter persistence
 
 - Candidate: feat/admin-portal-consolidated-improvements in TMP-Admin-Portal-Consolidated-Improvements, HEAD ab10d128d7f724a59fdd505f054b02c8104a64f1. Changes are unstaged. Original DEB checkout and enrollment table metadata entry preserved.

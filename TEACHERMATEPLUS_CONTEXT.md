@@ -1,3 +1,7 @@
+## Grading Period Locks row actions (2026-12-13)
+
+- Edit, Lock and Reopen share a centered button size and stacked gap on the list. Their routes, form submission and return filters are unchanged.
+
 ## Grading Period Locks action navigation (2026-12-13)
 
 - Lock and Reopen submit a list return URL. The server rebuilds it from the Grading Period Locks route and an allowlist of filters and page parameters. The existing paginator selects the last available page if an action removes the final row from a filtered page. Authorization, state changes, deadlines and auditing are unchanged.
