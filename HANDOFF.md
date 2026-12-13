@@ -1,3 +1,11 @@
+## 2026-12-13 - Grading Period Locks refinement
+
+- Candidate: feat/admin-portal-consolidated-improvements, isolated TMP-Admin-Portal-Consolidated-Improvements, HEAD 1991a7f88195daed016b2d28eb998a1418ab9e33. Both remote refs matched preflight. Changes are unstaged.
+- Completed GPL-01 and GPL-02 in views.py and period_lock_list.html, with regression coverage in tests_period_lock_form.py and updates to the Admin guide, change log, context and handoff. No write workflow or lock enforcement changed.
+- Exact baseline reproduced duplicate 2ND options with different term IDs. A valid GET retained all five values, so a blanket reset was not reproduced. The list now renders explicit validated GET state and offers Reset.
+- Validation: 13 focused tests on disposable SQLite; one exact baseline comparison; Edge 1440/390 against the Django list tested distinct terms, Filter, refresh, Reset, Back and Forward. No schema change or migration application.
+- Next: selective stage when authorized. Feature push and successful Staging acceptance precede any main promotion and Production deployment. Preserve the original DEB checkout and its existing work.
+
 ## 2026-12-12 - Enrollment filters and unassigned offerings
 
 - Candidate: feat/admin-portal-consolidated-improvements, HEAD 2111ef69b70878ef2ce6ab061d011b14ac85c1ee, isolated TMP-Admin-Portal-Consolidated-Improvements worktree. Both remote refs matched at preflight.

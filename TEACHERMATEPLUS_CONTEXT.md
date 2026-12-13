@@ -1,3 +1,7 @@
+## Grading Period Locks list filters (2026-12-13)
+
+- The list derives term codes from the authorized active catalog, sorts by configured sequence and matches the selected code across authorized academic years. Exact term IDs remain in create/edit and legacy list links. Invalid selections return no records. Enforcement is unchanged.
+
 ## Enrollment filters and unassigned offerings (2026-12-12)
 
 - Enrollment retains deferred results until Filter, scoped section/offering lookups, and status counts. Filter controls are grouped with responsive layout.

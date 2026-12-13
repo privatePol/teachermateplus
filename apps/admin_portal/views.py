@@ -14378,15 +14378,40 @@ def course_base_override_update_view(request, override_id: int):
 @permission_required("grading_periods.read")
 def grading_period_lock_list_view(request):
     queryset = AdminScopeService.maintenance_scoped_grading_period_locks(request)
-    if request.GET.get("campus_id"):
-        queryset = queryset.filter(campus_id=request.GET.get("campus_id"))
-    if request.GET.get("term_id"):
-        queryset = queryset.filter(term_id=request.GET.get("term_id"))
-    if request.GET.get("scope_type"):
-        queryset = queryset.filter(scope_type=request.GET.get("scope_type"))
-    if request.GET.get("is_locked") in {"1", "0"}:
-        queryset = queryset.filter(is_locked=request.GET.get("is_locked") == "1")
-    q = request.GET.get("q", "").strip()
+    campuses = list(AdminScopeService.active_scoped_campuses(request))
+    campus_ids = {str(campus.pk): campus.pk for campus in campuses}
+    scoped_terms = AdminScopeService.active_scoped_terms(request).order_by("sequence_no", "code", "pk")
+    terms_by_id = {str(pk): code for pk, code in scoped_terms.values_list("pk", "code")}
+    term_codes = list(dict.fromkeys(terms_by_id.values()))
+    filters = {
+        name: request.GET.get(name, "")
+        for name in ("campus_id", "term_code", "scope_type", "is_locked", "q")
+    }
+    # Keep previously shared exact-term links working. New submissions use the logical code.
+    legacy_term_id = request.GET.get("term_id", "") if "term_code" not in request.GET else ""
+    if legacy_term_id:
+        filters["term_code"] = terms_by_id.get(legacy_term_id, "")
+    invalid = (
+        (filters["campus_id"] and filters["campus_id"] not in campus_ids)
+        or (filters["term_code"] and filters["term_code"] not in term_codes)
+        or (legacy_term_id and legacy_term_id not in terms_by_id)
+        or filters["scope_type"] not in {"", *GradingPeriodLock.ScopeType.values}
+        or filters["is_locked"] not in {"", "0", "1"}
+    )
+    if invalid:
+        queryset = queryset.none()
+    else:
+        if filters["campus_id"]:
+            queryset = queryset.filter(campus_id=campus_ids[filters["campus_id"]])
+        if legacy_term_id:
+            queryset = queryset.filter(term_id=int(legacy_term_id))
+        elif filters["term_code"]:
+            queryset = queryset.filter(term__code=filters["term_code"])
+        if filters["scope_type"]:
+            queryset = queryset.filter(scope_type=filters["scope_type"])
+        if filters["is_locked"]:
+            queryset = queryset.filter(is_locked=filters["is_locked"] == "1")
+    q = filters["q"].strip()
     if q:
         queryset = queryset.filter(
             Q(period_code__icontains=q)
@@ -14396,8 +14421,10 @@ def grading_period_lock_list_view(request):
         )
 
     context = {
-        "q": q,
-        "terms": AdminScopeService.active_scoped_terms(request),
+        "lock_filters": filters,
+        "lock_filter_campuses": campuses,
+        "lock_term_codes": term_codes,
+        "lock_filter_error": "Select valid filters for your authorized scope." if invalid else "",
         "broad_period_reopen_confirmation": BROAD_PERIOD_REOPEN_CONFIRMATION,
     }
     context.update(_active_inactive_pages(request, queryset))

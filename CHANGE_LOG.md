@@ -1,3 +1,7 @@
+## 2026-12-13 - Grading Period Locks filters
+
+- List distinct authorized term codes across academic years, retain GET filters and add Reset. Create and edit still use exact term records.
+
 ## 2026-12-12 - Enrollment filters and unassigned offerings
 
 - Group Enrollment filters into labeled academic selectors, paired lookup controls, and record search and actions.

@@ -12,43 +12,45 @@
   <strong>Scope:</strong> Campus applies to all classes in that campus/term/period, while Course applies to one specific class and takes priority over the campus rule.
   <strong>Active:</strong> inactive rules are ignored by faculty pages and deadline automation.
 </div>
-<form class="row g-2 mb-3">
+<form method="get" action="{% url 'admin_portal:grading_period_lock_list' %}" class="row g-2 mb-3">
   <div class="col-md-2">
-    <select class="form-select" name="campus_id">
+    <select class="form-select" name="campus_id" aria-label="Campus">
       <option value="">All Campuses</option>
-      {% for campus in scope_campuses %}
-        <option value="{{ campus.id }}" {% if campus.id|stringformat:'s' == request.GET.campus_id %}selected{% endif %}>{{ campus.code }}</option>
+      {% for campus in lock_filter_campuses %}
+        <option value="{{ campus.id }}" {% if campus.id|stringformat:'s' == lock_filters.campus_id %}selected{% endif %}>{{ campus.code }}</option>
       {% endfor %}
     </select>
   </div>
   <div class="col-md-2">
-    <select class="form-select" name="term_id">
+    <select class="form-select" name="term_code" aria-label="Term">
       <option value="">All Terms</option>
-      {% for t in terms %}
-        <option value="{{ t.id }}" {% if t.id|stringformat:'s' == request.GET.term_id %}selected{% endif %}>{{ t.code }}</option>
+      {% for code in lock_term_codes %}
+        <option value="{{ code }}" {% if code == lock_filters.term_code %}selected{% endif %}>{{ code }}</option>
       {% endfor %}
     </select>
   </div>
   <div class="col-md-2">
-    <select class="form-select" name="scope_type">
+    <select class="form-select" name="scope_type" aria-label="Scope">
       <option value="">All Scopes</option>
-      <option value="CAMPUS" {% if request.GET.scope_type == "CAMPUS" %}selected{% endif %}>Campus</option>
-      <option value="COURSE" {% if request.GET.scope_type == "COURSE" %}selected{% endif %}>Course</option>
+      <option value="CAMPUS" {% if lock_filters.scope_type == "CAMPUS" %}selected{% endif %}>Campus</option>
+      <option value="COURSE" {% if lock_filters.scope_type == "COURSE" %}selected{% endif %}>Course</option>
     </select>
   </div>
   <div class="col-md-2">
-    <select class="form-select" name="is_locked">
+    <select class="form-select" name="is_locked" aria-label="Status">
       <option value="">All Status</option>
-      <option value="1" {% if request.GET.is_locked == "1" %}selected{% endif %}>Locked</option>
-      <option value="0" {% if request.GET.is_locked == "0" %}selected{% endif %}>Open</option>
+      <option value="1" {% if lock_filters.is_locked == "1" %}selected{% endif %}>Locked</option>
+      <option value="0" {% if lock_filters.is_locked == "0" %}selected{% endif %}>Open</option>
     </select>
   </div>
   <div class="col-md-2">
-    <input class="form-control" name="q" value="{{ q }}" placeholder="Period/course/remarks">
+    <input class="form-control" name="q" aria-label="Period, course, or remarks" value="{{ lock_filters.q }}" placeholder="Period/course/remarks">
   </div>
-  <div class="col-md-2">
-    <button class="btn btn-outline-secondary w-100">Filter</button>
+  <div class="col-md-2 d-flex gap-2 flex-wrap">
+    <button type="submit" class="btn btn-primary">Filter</button>
+    <a class="btn btn-outline-secondary" href="{% url 'admin_portal:grading_period_lock_list' %}">Reset</a>
   </div>
 </form>
+{% if lock_filter_error %}<div class="alert alert-warning" role="alert">{{ lock_filter_error }}</div>{% endif %}
 {% include "admin_portal/shared/active_inactive_sections.html" with section_label="Grading Period Lock Rules" table_template="admin_portal/grading/period_lock_table.html" active_empty_message="No active period lock records found." inactive_empty_message="No inactive period lock records found." %}
 {% endblock %}
