@@ -1,3 +1,7 @@
+## 2026-12-13 - Grading Period Locks action return filters
+
+- Lock and Reopen return to the current filtered list, including after a recoverable Reopen error. Edit keeps its existing return flow.
+
 ## 2026-12-13 - Grading Period Locks filters
 
 - List distinct authorized term codes across academic years, retain GET filters and add Reset. Create and edit still use exact term records.

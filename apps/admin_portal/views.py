@@ -7,7 +7,7 @@ import re
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 
 from django.contrib import messages
 from django.conf import settings
@@ -14374,6 +14374,30 @@ def course_base_override_update_view(request, override_id: int):
     return render(request, "admin_portal/shared/form_page.html", context)
 
 
+_PERIOD_LOCK_FILTER_PARAMS = ("campus_id", "term_code", "scope_type", "is_locked", "q")
+_PERIOD_LOCK_RETURN_PARAMS = (*_PERIOD_LOCK_FILTER_PARAMS, "term_id", "active_page", "inactive_page")
+
+
+def _period_lock_list_url(params):
+    return _url_with_query_params(
+        reverse("admin_portal:grading_period_lock_list"),
+        {name: params[name] for name in _PERIOD_LOCK_RETURN_PARAMS if name in params},
+    )
+
+
+def _redirect_to_period_lock_list(request):
+    next_url = request.POST.get("next") or request.GET.get("next") or ""
+    path, _, query = next_url.partition("?")
+    params = {}
+    # Only the list and its filters can be carried through a mutation.
+    if path == reverse("admin_portal:grading_period_lock_list"):
+        try:
+            params = dict(parse_qsl(query, keep_blank_values=True, max_num_fields=32))
+        except ValueError:
+            pass
+    return redirect(_period_lock_list_url(params))
+
+
 @portal_required("ADMIN")
 @permission_required("grading_periods.read")
 def grading_period_lock_list_view(request):
@@ -14385,7 +14409,7 @@ def grading_period_lock_list_view(request):
     term_codes = list(dict.fromkeys(terms_by_id.values()))
     filters = {
         name: request.GET.get(name, "")
-        for name in ("campus_id", "term_code", "scope_type", "is_locked", "q")
+        for name in _PERIOD_LOCK_FILTER_PARAMS
     }
     # Keep previously shared exact-term links working. New submissions use the logical code.
     legacy_term_id = request.GET.get("term_id", "") if "term_code" not in request.GET else ""
@@ -14422,6 +14446,7 @@ def grading_period_lock_list_view(request):
 
     context = {
         "lock_filters": filters,
+        "lock_list_return_url": _period_lock_list_url(request.GET),
         "lock_filter_campuses": campuses,
         "lock_term_codes": term_codes,
         "lock_filter_error": "Select valid filters for your authorized scope." if invalid else "",
@@ -14539,7 +14564,7 @@ def grading_period_lock_close_view(request, lock_id: int):
         request=request,
     )
     messages.success(request, "Period locked.")
-    return _redirect_back_or_default(request, "admin_portal:grading_period_lock_list")
+    return _redirect_to_period_lock_list(request)
 
 
 @portal_required("ADMIN")
@@ -14553,10 +14578,10 @@ def grading_period_lock_reopen_view(request, lock_id: int):
     impact_preview = _period_lock_reopen_impact(row, request)
     if not reason:
         messages.error(request, "Period was not reopened. Enter the operational reason.")
-        return _redirect_back_or_default(request, "admin_portal:grading_period_lock_list")
+        return _redirect_to_period_lock_list(request)
     if impact_preview["is_broad"] and confirmation != BROAD_PERIOD_REOPEN_CONFIRMATION:
         messages.error(request, f"Campus-wide reopen was not run. Type {BROAD_PERIOD_REOPEN_CONFIRMATION} to confirm.")
-        return _redirect_back_or_default(request, "admin_portal:grading_period_lock_list")
+        return _redirect_to_period_lock_list(request)
     before = model_before_after(row)
     row.is_locked = False
     row.reopened_by_user = request.user
@@ -14582,7 +14607,7 @@ def grading_period_lock_reopen_view(request, lock_id: int):
         request=request,
     )
     messages.success(request, "Period reopened.")
-    return _redirect_back_or_default(request, "admin_portal:grading_period_lock_list")
+    return _redirect_to_period_lock_list(request)
 
 
 @portal_required("ADMIN")

@@ -1,3 +1,7 @@
+## Grading Period Locks action navigation (2026-12-13)
+
+- Lock and Reopen submit a list return URL. The server rebuilds it from the Grading Period Locks route and an allowlist of filters and page parameters. The existing paginator selects the last available page if an action removes the final row from a filtered page. Authorization, state changes, deadlines and auditing are unchanged.
+
 ## Grading Period Locks list filters (2026-12-13)
 
 - The list derives term codes from the authorized active catalog, sorts by configured sequence and matches the selected code across authorized academic years. Exact term IDs remain in create/edit and legacy list links. Invalid selections return no records. Enforcement is unchanged.

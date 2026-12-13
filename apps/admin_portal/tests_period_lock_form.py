@@ -1,10 +1,10 @@
 from datetime import UTC, date
 from functools import partial
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode, urlsplit
 from unittest.mock import patch
 
 from django.conf import settings
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -13,7 +13,7 @@ from apps.accounts.models import User
 from apps.admin_portal.forms import GradingPeriodLockForm
 from apps.auditlog.models import AuditLog
 from apps.grading.models import CourseTemplateAssignment, GradingPeriodLock, GradingTemplate, GradingTemplatePeriod
-from apps.rbac.models import Permission, Role, RolePermission, UserRole
+from apps.rbac.models import Permission, Role, RolePermission, UserPermission, UserRole
 from apps.tenants.models import Campus, Department, Program, Tenant
 
 
@@ -248,6 +248,128 @@ class GradingPeriodLockFormTests(TestCase):
         for row in locks:
             edit = self.client.get(reverse("admin_portal:grading_period_lock_update", args=[row.pk]))
             self.assertEqual(edit.context["form"]["term"].value(), row.term_id)
+
+    def setup_period_lock_actions(self):
+        url, params, locks = self.setup_logical_lock_list()
+        reopen = Permission.objects.create(code="grading_periods.reopen", module="grading_periods", action="reopen")
+        RolePermission.objects.create(role=Role.objects.get(code="LOCK_FILTER_ADMIN"), permission=reopen)
+        return url, params, locks
+
+    def test_lock_and_reopen_return_to_filters_and_clamp_removed_page(self):
+        from apps.admin_portal.views import _active_inactive_pages
+
+        url, params, locks = self.setup_period_lock_actions()
+        with patch("apps.admin_portal.views._active_inactive_pages", side_effect=partial(_active_inactive_pages, per_page=1)):
+            page_params = {**params, "active_page": "2", "inactive_page": "1"}
+            next_url = f"{url}?{urlencode(page_params)}"
+            original = self.client.get(next_url)
+            lock = original.context["active_page_obj"].object_list[0]
+            close = reverse("admin_portal:grading_period_lock_close", args=[lock.pk])
+            self.assertContains(original, f'action="{close}"')
+            self.assertContains(original, f'<input type="hidden" name="next" value="{next_url.replace("&", "&amp;")}">', html=True)
+
+            response = self.client.post(close, {"next": next_url}, follow=True)
+            self.assertEqual(response.redirect_chain, [(next_url, 302)])
+            self.assertEqual(response.context["lock_filters"], params)
+            self.assertEqual(response.context["active_page_obj"].number, 1)
+            self.assertEqual(set(response.context["active_page_obj"].object_list), set(locks) - {lock})
+            self.assertContains(response, "Period locked.")
+            lock.refresh_from_db()
+            self.assertTrue(lock.is_locked)
+
+            locked_params = {**params, "is_locked": "1"}
+            locked_url = f"{url}?{urlencode(locked_params)}"
+            reopen = reverse("admin_portal:grading_period_lock_reopen", args=[lock.pk])
+            locked = self.client.get(locked_url)
+            self.assertContains(locked, f'action="{reopen}"')
+            self.assertContains(locked, f'<input type="hidden" name="next" value="{locked_url.replace("&", "&amp;")}">', html=True)
+            response = self.client.post(reopen, {
+                "next": locked_url, "reopen_reason": "Fixture change", "confirmation_phrase": "REOPEN",
+            }, follow=True)
+            self.assertEqual(response.redirect_chain, [(locked_url, 302)])
+            self.assertEqual(response.context["lock_filters"], locked_params)
+            self.assertEqual(response.context["active_page_obj"].paginator.count, 0)
+            self.assertContains(response, "Period reopened.")
+            lock.refresh_from_db()
+            self.assertFalse(lock.is_locked)
+
+    def test_reopen_errors_preserve_filters_and_do_not_change_lock(self):
+        url, params, locks = self.setup_period_lock_actions()
+        lock = locks[0]
+        lock.is_locked = True
+        lock.save(update_fields=["is_locked"])
+        params["is_locked"] = "1"
+        next_url = f"{url}?{urlencode(params)}"
+        reopen = reverse("admin_portal:grading_period_lock_reopen", args=[lock.pk])
+        for reason, confirmation, message in (
+            ("", "REOPEN", "Enter the operational reason"),
+            ("Fixture change", "INVALID", "Type REOPEN to confirm"),
+        ):
+            with self.subTest(reason=reason):
+                response = self.client.post(reopen, {
+                    "next": next_url, "reopen_reason": reason, "confirmation_phrase": confirmation,
+                }, follow=True)
+                self.assertEqual(response.redirect_chain, [(next_url, 302)])
+                self.assertEqual(response.context["lock_filters"], params)
+                self.assertContains(response, message)
+                lock.refresh_from_db()
+                self.assertTrue(lock.is_locked)
+
+    def test_lock_actions_restrict_return_to_the_list_and_ignore_scope_overrides(self):
+        url, params, locks = self.setup_period_lock_actions()
+        close = reverse("admin_portal:grading_period_lock_close", args=[locks[0].pk])
+        reopen = reverse("admin_portal:grading_period_lock_reopen", args=[locks[0].pk])
+        for action in (close, reopen):
+            for unsafe in ("https://example.test/", "//example.test/", "/admin-portal/users/"):
+                with self.subTest(action=action, unsafe=unsafe):
+                    response = self.client.post(action, {"next": unsafe})
+                    self.assertRedirects(response, url, fetch_redirect_response=False)
+            query = {**params, "scope_campus_id": "999", "next": "//example.test/"}
+            response = self.client.post(action, {"next": f"{url}?{urlencode(query)}"})
+            self.assertEqual(urlsplit(response.url).path, url)
+            self.assertEqual(parse_qs(urlsplit(response.url).query), {key: [value] for key, value in params.items()})
+
+    def test_lock_actions_still_enforce_permissions_scope_post_and_csrf(self):
+        url, _, locks = self.setup_period_lock_actions()
+        other = Campus.objects.create(tenant=self.tenant, code="OUTSIDE", name="Outside")
+        outside = GradingPeriodLock.objects.create(
+            tenant=self.tenant, campus=other, academic_year=self.academic_year, term=self.term,
+            period_code=self.period.code, is_locked=True,
+        )
+        admin = User.objects.get(username="lock-filter-admin")
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(admin)
+        for action, permission in (("close", "lock"), ("reopen", "reopen")):
+            route = f"admin_portal:grading_period_lock_{action}"
+            target = reverse(route, args=[locks[0].pk])
+            with self.subTest(action=action):
+                self.assertEqual(self.client.get(target).status_code, 403)
+                self.assertEqual(csrf_client.post(target, {"next": url}).status_code, 403)
+                self.assertEqual(self.client.post(reverse(route, args=[outside.pk]), {"next": url}).status_code, 404)
+                UserPermission.objects.create(
+                    user=admin, permission=Permission.objects.get(code=f"grading_periods.{permission}"),
+                    tenant=self.tenant, campus=self.campus, grant_type="DENY",
+                )
+                self.assertEqual(self.client.post(target, {"next": url}).status_code, 403)
+        self.assertFalse(GradingPeriodLock.objects.get(pk=locks[0].pk).is_locked)
+        self.assertTrue(GradingPeriodLock.objects.get(pk=outside.pk).is_locked)
+
+    def test_edit_preserves_existing_next_round_trip(self):
+        url, params, locks = self.setup_period_lock_actions()
+        lock = locks[0]
+        next_url = f"{url}?{urlencode(params)}"
+        edit = reverse("admin_portal:grading_period_lock_update", args=[lock.pk])
+        response = self.client.get(edit, {"next": next_url})
+        self.assertContains(response, f'<input type="hidden" name="next" value="{next_url.replace("&", "&amp;")}">', html=True)
+        response = self.client.post(edit, {
+            "next": next_url, "tenant": self.tenant.pk, "campus": self.campus.pk,
+            "academic_year": self.academic_year.pk, "term": self.term.pk, "period_code": self.period.code,
+            "scope_type": "CAMPUS", "deadline_at": "2026-04-24T00:00",
+            "remarks": params["q"], "is_active": "on",
+        }, follow=True)
+        self.assertEqual(response.redirect_chain, [(next_url, 302)])
+        self.assertEqual(response.context["lock_filters"], params)
+        self.assertContains(response, "Period lock updated.")
 
     def test_lock_list_filters_fail_closed_for_unauthorized_and_invalid_values(self):
         url, params, locks = self.setup_logical_lock_list()

@@ -62,6 +62,7 @@
             <summary class="btn btn-sm btn-outline-warning">Reopen</summary>
             <form method="post" action="{% url 'admin_portal:grading_period_lock_reopen' row.id %}" class="border rounded p-2 mt-2 bg-white shadow-sm" style="min-width: 280px;">
               {% csrf_token %}
+              <input type="hidden" name="next" value="{{ lock_list_return_url }}">
               <div class="small text-muted mb-2">
                 Preview: {{ row.reopen_impact.scope_label }} / {{ row.reopen_impact.target_offering_count }} offering(s).
               </div>
@@ -77,6 +78,7 @@
           {% elif row.is_active and not row.is_locked and "grading_periods.lock" in effective_permissions %}
           <form method="post" action="{% url 'admin_portal:grading_period_lock_close' row.id %}" class="d-inline">
             {% csrf_token %}
+            <input type="hidden" name="next" value="{{ lock_list_return_url }}">
             <button class="btn btn-sm btn-outline-danger">Lock</button>
           </form>
           {% endif %}

@@ -1,3 +1,11 @@
+## 2026-12-13 - Grading Period Locks action filter persistence
+
+- Candidate: feat/admin-portal-consolidated-improvements in TMP-Admin-Portal-Consolidated-Improvements, HEAD ab10d128d7f724a59fdd505f054b02c8104a64f1. Changes are unstaged. Original DEB checkout and enrollment table metadata entry preserved.
+- Root cause: Edit propagated next, while the Lock and Reopen forms sent no return URL and the handlers fell back to the unfiltered list. Both POST forms now send the current filters and pagination. Returns are rebuilt for the exact lock list route from approved query fields. Recoverable Reopen errors share this return path.
+- Changed views.py, period_lock_table.html, tests_period_lock_form.py, Admin guide, change log, context and handoff. Kept Edit, validation, authorization, confirmations, lock updates and auditing intact.
+- Validation: 18 focused Django tests on disposable SQLite, plus Headless Edge at 1440/390 px against actual CSRF-checked Lock and Reopen POSTs. Verified all five filters, feedback, bad confirmation, visibility and pagination fallback. Django system check, migration drift and read-only plan, and Git whitespace passed. No migrations required or applied.
+- Next: selective stage when authorized; push the feature branch and obtain Staging acceptance before any promotion. No commit, push, deployment or restart in this gate.
+
 ## 2026-12-13 - Grading Period Locks refinement
 
 - Candidate: feat/admin-portal-consolidated-improvements, isolated TMP-Admin-Portal-Consolidated-Improvements, HEAD 1991a7f88195daed016b2d28eb998a1418ab9e33. Both remote refs matched preflight. Changes are unstaged.
