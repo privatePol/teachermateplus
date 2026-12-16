@@ -1047,6 +1047,7 @@ ADMIN_HELP_SECTIONS = [
                 "permissions": [
                     "users.read",
                     "users.update",
+                    "user_roles.update",
                     "faculty_users.view_import",
                     "faculty_users.import",
                 ],
@@ -1054,8 +1055,11 @@ ADMIN_HELP_SECTIONS = [
                 "menu_path": "Admin Portal -> Security -> Users or Admin Portal -> Security -> Login Lockouts",
                 "steps": [
                     "Open Security -> Users and search by username, name, or email.",
+                    "Open Users w/o Assigned Roles to search and page through visible accounts with no effective role. The drawer preserves your Users filters and shows active and inactive accounts with the assignment history you are authorized to see.",
                     "Open the existing account before deciding to create a new one.",
                     "Verify identity, email, default tenant, default campus, active status, and assigned roles.",
+                    "Open Manage Roles to review same-tenant assignments across campuses. Activate or deactivate only where a control is shown. Read only explains why an assignment is outside your authority or unavailable.",
+                    "Accounts with an effective SUPER_ADMIN role or Django superuser status are read only for ordinary administrators. The scheduled deactivation job checks protection again when each account is due.",
                     "For many new Faculty accounts, choose Import Faculty CSV, download the official template, upload it, and review every row before confirming.",
                     "For a temporary login block, open Security -> Login Lockouts and verify the user before unlocking.",
                     "For independent account login control, use Enable Login / Disable Login beside the Users row icons and confirm the target. This requires a dedicated permission and preserves loading, grades, attendance, roles, active status, and history. Ordinary account and password edits preserve this independent login restriction and its session revocation version.",
@@ -1144,7 +1148,7 @@ ADMIN_HELP_SECTIONS = [
                         "name": "Change Permissions",
                         "does": "Changes which pages and actions a role can use.",
                         "when": "Use it only after reviewing affected active users.",
-                        "avoid": "Do not grant broad access to solve a single user's temporary problem.",
+                        "avoid": "Critical permission additions, copies and role reactivation require delegation authority, a reason and typed confirmation. A role state change must be authorized for every affected assignment and account. Retain inactive roles that have assignment history.",
                         "result": "Access changes take effect according to the saved role and scope.",
                         "editable": "Yes, with a new audited permission change.",
                     },

@@ -218,6 +218,34 @@ class FacultyUserImportPreviewTests(FacultyImportTestMixin, TestCase):
 
 @override_settings(FACULTY_IMPORT_EMAIL_ENABLED=False)
 class FacultyUserProvisioningTests(FacultyImportTestMixin, TestCase):
+    @override_settings(FACULTY_IMPORT_EMAIL_ENABLED=True)
+    def test_promotion_after_provisioning_preserves_import_row_without_sending_invitation(self):
+        batch = self.upload([self.valid_row()])
+        self.actor.is_superuser = False
+        self.actor.save(update_fields=["is_superuser"])
+        role = Role.objects.create(code="SCOPED_FACULTY_IMPORTER", name="Scoped Faculty Importer")
+        for permission in Permission.objects.filter(code__in=[
+            "faculty_users.import", "faculty_users.send_import_invitations",
+        ]):
+            RolePermission.objects.create(role=role, permission=permission)
+        UserRole.objects.create(user=self.actor, role=role, tenant=self.tenant, campus=self.campus)
+        provision = BulkImportService._create_or_skip_faculty_user
+
+        def promote_after_provisioning(**kwargs):
+            result = provision(**kwargs)
+            User.objects.filter(pk=result[1].pk).update(is_superuser=True)
+            return result
+
+        with patch.object(BulkImportService, "_create_or_skip_faculty_user", side_effect=promote_after_provisioning):
+            imported = self.confirm(batch, send=True)
+        row = imported.rows.get()
+        self.assertEqual(row.row_status, ImportBatchRow.RowStatus.IMPORTED)
+        self.assertEqual(row.result_code, "CREATED_INVITATION_FAILED")
+        self.assertEqual(row.result_metadata_json["error_type"], "PermissionDenied")
+        self.assertFalse(FacultyInvitation.objects.filter(user_id=row.imported_entity_id).exists())
+        self.assertFalse(AuditLog.objects.filter(action__in=["FACULTY_INVITATION_SENT", "FACULTY_INVITATION_RESENT"]).exists())
+        self.assertEqual(len(mail.outbox), 0)
+
     def test_confirm_creates_inactive_scoped_faculty_with_unusable_password(self):
         batch = self.upload([self.valid_row()])
         self.confirm(batch)

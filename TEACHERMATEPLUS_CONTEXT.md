@@ -1,3 +1,31 @@
+## Audit visibility parity (2026-12-15)
+
+- Admin Portal, Django admin, and the audit portion of tenant SQLite exports use AuditService.visible_to. Django model permissions still apply in Django admin. Audit records require the corresponding TMP audit scope and respect direct DENY. Ambiguous events require global audit authority, and genuine unscoped events keep their existing visibility for authorized readers.
+
+## Account audit confidentiality (2026-12-15)
+
+- Account-administration audits use explicit defaults when present and derive the tenant for campus-only defaults. Without defaults, valid effective assignments can establish an audit tenant and campus when their scopes agree.
+- Ambiguous attribution is captured as a global-only audit event using existing metadata. Admin Portal and Django admin enforce the permission when reading. Audit list payload columns stay deferred. Genuine unscoped events keep their existing visibility.
+
+## Final User Administration RBAC review fixes (2026-12-15)
+
+- Shared role state, identity, and effective grant updates use an account-first write boundary. Scoped actors must cover all affected assignments and accounts. Protected accounts require Django superuser authority. Restored critical grants use the same delegation, reason, and confirmation policy as the role permission editor.
+- Drawer history uses normalized assignment scopes and direct campus or tenant DENY. Its effective assignment existence check remains independent of displayed history.
+- Privacy resets and lockout clears resolve the target tenant through its campus when necessary. Unlinked lockouts require an unambiguous username match. Genuine unscoped events retain NULL scope, and inconsistent account scopes fail closed. Scoped audit readers cannot see a campus event outside the campus's authoritative tenant.
+
+## User administration RBAC review fixes (2026-12-15)
+
+- A role with any assignment history stays inactive. Both role deletion entry points honor that history, and native Django admin keeps assignment deletion disabled.
+- Critical role copies use the permission editor's classification, reason, confirmation and audit requirements. Delegating critical permissions to a global role definition requires unbounded permission authority with no applicable DENY.
+- Invitation preparation leaves records untouched. The service rechecks target scope and protection under account locks before claiming the delivery and before publishing its result. SMTP runs outside those locks. A promotion after dispatch can overlap transport, and the service leaves that invitation version unusable without a success audit.
+- Legacy campus-only assignments use the campus tenant in authorization and default-scope coverage. The drawer checks effective roles across all tenants and displays only visible history. Account audits preserve explicit NULL scope and retain the previous and new scopes when defaults change.
+
+## Admin Portal user administration (2026-12-15)
+
+- Target visibility uses authorized account scope. Role updates evaluate the actual tenant, campus and department with direct DENY precedence, applicable delegation limits and default-scope coverage. Role audits record actual scope and before/after activation state.
+- Account writes and the scheduled deactivation worker reuse account-first locking. An effective SUPER_ADMIN assignment or the Django superuser flag protects the target. The reserved definition and permission-copy source require Django superuser authority. The native Django security model admin also requires Django superuser authority for writes.
+- Users w/o Assigned Roles uses scoped account visibility and a role existence check across all assignments. The drawer preserves Users filters and reports inactive assignment history and disabled role definitions.
+
 ## Grading Period Locks row actions (2026-12-13)
 
 - Edit, Lock and Reopen share a centered button size and stacked gap on the list. Their routes, form submission and return filters are unchanged.

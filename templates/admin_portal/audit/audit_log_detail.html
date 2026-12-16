@@ -16,7 +16,7 @@
       <div class="col-md-2"><div class="small text-muted">Action</div><strong>{{ log.action }}</strong></div>
       <div class="col-md-3">
         <div class="small text-muted">Actor</div>
-        <strong>{{ log.actor_user.full_name|default:log.actor_user.username|default:"System" }}</strong>
+        <strong>{% firstof log.actor_user.full_name log.actor_user.username "System" %}</strong>
       </div>
       <div class="col-md-2"><div class="small text-muted">Portal</div><strong>{{ log.portal }}</strong></div>
       <div class="col-md-2"><div class="small text-muted">Method</div><strong>{{ log.http_method|default:"-" }}</strong></div>

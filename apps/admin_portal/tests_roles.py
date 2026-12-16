@@ -103,8 +103,6 @@ class RoleManagementTests(TestCase):
         role = Role.objects.create(code="OLD_ROLE", name="Old Role", is_active=False)
         permission = Permission.objects.create(code="old.read", module="old", action="read")
         RolePermission.objects.create(role=role, permission=permission)
-        user = User.objects.create_user(username="role_user", email="role_user@example.com", password="testpass123")
-        UserRole.objects.create(user=user, role=role)
 
         response = self.client.post(
             reverse("admin_portal:role_delete", args=[role.id]),
@@ -122,7 +120,6 @@ class RoleManagementTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Role.objects.filter(id=role.id).exists())
         self.assertFalse(RolePermission.objects.filter(role_id=role.id).exists())
-        self.assertFalse(UserRole.objects.filter(role_id=role.id).exists())
 
     def test_active_role_cannot_be_hard_deleted(self):
         role = Role.objects.create(code="ACTIVE_KEEP", name="Active Keep", is_active=True)

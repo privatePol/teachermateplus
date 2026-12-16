@@ -94,7 +94,7 @@
         <div class="d-flex justify-content-between gap-2 flex-wrap align-items-start mb-3">
           <div>
             <div class="deactivation-section-title">Pending Schedules</div>
-            <div class="deactivation-section-note">These accounts will be deactivated by the cron job when due.</div>
+            <div class="deactivation-section-note">The scheduled job checks account eligibility again when a deactivation is due.</div>
           </div>
           <span class="deactivation-pill">{{ pending_schedules|length }} Pending</span>
         </div>
@@ -124,12 +124,16 @@
                 <td>{{ schedule.scheduled_for|date:"Y-m-d H:i" }}</td>
                 <td>{{ schedule.scheduled_by_user.username|default:"-" }}</td>
                 <td class="text-end">
+                  {% if not request.user.is_superuser and schedule.has_super_admin_role or not request.user.is_superuser and schedule.user.is_superuser %}
+                  <span class="badge text-bg-secondary" title="Protected administrator account">Read only</span>
+                  {% else %}
                   <form method="post" class="d-inline">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="cancel">
                     <input type="hidden" name="schedule_id" value="{{ schedule.id }}">
                     <button class="btn btn-sm btn-outline-danger" type="submit">Cancel</button>
                   </form>
+                  {% endif %}
                 </td>
               </tr>
               {% empty %}

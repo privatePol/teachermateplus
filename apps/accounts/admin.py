@@ -1,11 +1,13 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 
+from apps.accounts.user_administration import SuperuserSecurityAdminMixin
+
 from .models import LoginOtpChallenge, PortalLoginLockoutState, User, UserDeactivationSchedule
 
 
 @admin.register(User)
-class UserAdmin(DjangoUserAdmin):
+class UserAdmin(SuperuserSecurityAdminMixin, DjangoUserAdmin):
     ordering = ("username",)
     list_display = (
         "username",
@@ -41,7 +43,7 @@ class UserAdmin(DjangoUserAdmin):
 
 
 @admin.register(PortalLoginLockoutState)
-class PortalLoginLockoutStateAdmin(admin.ModelAdmin):
+class PortalLoginLockoutStateAdmin(SuperuserSecurityAdminMixin, admin.ModelAdmin):
     list_display = (
         "username",
         "portal_code",
@@ -56,7 +58,7 @@ class PortalLoginLockoutStateAdmin(admin.ModelAdmin):
 
 
 @admin.register(LoginOtpChallenge)
-class LoginOtpChallengeAdmin(admin.ModelAdmin):
+class LoginOtpChallengeAdmin(SuperuserSecurityAdminMixin, admin.ModelAdmin):
     list_display = (
         "user",
         "portal_code",
@@ -73,7 +75,7 @@ class LoginOtpChallengeAdmin(admin.ModelAdmin):
 
 
 @admin.register(UserDeactivationSchedule)
-class UserDeactivationScheduleAdmin(admin.ModelAdmin):
+class UserDeactivationScheduleAdmin(SuperuserSecurityAdminMixin, admin.ModelAdmin):
     list_display = ("user", "scheduled_for", "status", "scheduled_by_user", "applied_at", "cancelled_at")
     list_filter = ("status", "scheduled_for")
     search_fields = ("user__username", "user__email", "user__first_name", "user__last_name")

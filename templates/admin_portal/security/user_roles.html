@@ -10,7 +10,11 @@
   </h2>
   <a class="btn btn-sm btn-outline-secondary" href="{% url 'admin_portal:user_list' %}">Back to Users</a>
 </div>
+{% if not form %}
+<div class="alert alert-secondary">Read only. This is a protected administrator account.</div>
+{% endif %}
 <div class="row g-3">
+  {% if form %}
   <div class="col-lg-5">
     <div class="card border-0 shadow-sm">
       <div class="card-header bg-white"><strong>Assign Role</strong></div>
@@ -32,7 +36,8 @@
       </div>
     </div>
   </div>
-  <div class="col-lg-7">
+  {% endif %}
+  <div class="{% if form %}col-lg-7{% else %}col-12{% endif %}">
     <div class="card border-0 shadow-sm">
       <div class="card-header bg-white"><strong>Current Assignments</strong></div>
       <div class="table-responsive">
@@ -42,17 +47,24 @@
           {% for a in active_assignments %}
             <tr>
               <td>{{ a.role.code }}</td>
-              <td>{{ a.tenant.code|default:"GLOBAL" }}</td>
+              <td>{% firstof a.tenant.code a.campus.tenant.code "GLOBAL" %}</td>
               <td>{{ a.campus.code|default:"ALL" }}</td>
               <td>{{ a.department.name|default:"ALL" }}</td>
-              <td><span class="badge text-bg-success">Active</span></td>
+              <td>
+                {% if a.role.is_active %}<span class="badge text-bg-success">Active</span>
+                {% else %}<span class="badge text-bg-secondary">Role disabled</span>{% endif %}
+              </td>
               <td class="text-end">
+                {% if a.read_only_reason %}
+                  {% include "admin_portal/security/assignment_read_only.html" %}
+                {% else %}
                 <form method="post" class="d-inline">
                   {% csrf_token %}
                   <input type="hidden" name="action" value="deactivate">
                   <input type="hidden" name="assignment_id" value="{{ a.id }}">
                   <button class="btn btn-sm btn-outline-danger">Deactivate</button>
                 </form>
+                {% endif %}
               </td>
             </tr>
           {% empty %}
@@ -67,18 +79,33 @@
       <div class="card-header bg-white"><strong>Inactive Assignments</strong></div>
       <div class="table-responsive">
         <table class="table table-sm mb-0">
-          <thead><tr><th>Role</th><th>Tenant</th><th>Campus</th><th>Department</th><th>Status</th></tr></thead>
+          <thead><tr><th>Role</th><th>Tenant</th><th>Campus</th><th>Department</th><th>Status</th><th></th></tr></thead>
           <tbody>
           {% for a in inactive_assignments %}
             <tr class="table-light">
               <td>{{ a.role.code }}</td>
-              <td>{{ a.tenant.code|default:"GLOBAL" }}</td>
+              <td>{% firstof a.tenant.code a.campus.tenant.code "GLOBAL" %}</td>
               <td>{{ a.campus.code|default:"ALL" }}</td>
               <td>{{ a.department.name|default:"ALL" }}</td>
-              <td><span class="badge text-bg-warning text-dark">Inactive</span></td>
+              <td>
+                <span class="badge text-bg-warning text-dark">Inactive</span>
+                {% if not a.role.is_active %}<span class="badge text-bg-secondary">Role disabled</span>{% endif %}
+              </td>
+              <td class="text-end">
+                {% if a.read_only_reason %}
+                  {% include "admin_portal/security/assignment_read_only.html" %}
+                {% else %}
+                <form method="post" class="d-inline">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="activate">
+                  <input type="hidden" name="assignment_id" value="{{ a.id }}">
+                  <button class="btn btn-sm btn-outline-success">Activate</button>
+                </form>
+                {% endif %}
+              </td>
             </tr>
           {% empty %}
-            <tr><td colspan="5" class="text-center text-muted py-3">No inactive role assignments.</td></tr>
+            <tr><td colspan="6" class="text-center text-muted py-3">No inactive role assignments.</td></tr>
           {% endfor %}
           </tbody>
         </table>

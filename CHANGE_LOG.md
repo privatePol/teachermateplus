@@ -1,3 +1,29 @@
+## 2026-12-15 - Audit visibility parity
+
+- Apply the same audit visibility rules in Admin Portal, Django admin, and the audit portion of tenant SQLite exports.
+
+## 2026-12-15 - Account audit confidentiality
+
+- Attribute new account-administration events using validated defaults or a unique effective role scope. Limit events with ambiguous attribution to readers with global audit authority.
+
+## 2026-12-15 - Final User Administration RBAC review fixes
+
+- Check all affected assignments and accounts before a shared role changes state. Apply the critical-permission review to reactivation and guard equivalent role-definition changes in both admin interfaces.
+- Apply campus and tenant DENY rules to visible drawer history while retaining the global effective-role check.
+- Audit campus-only accounts and uniquely resolved lockouts using the affected account's organization scope.
+
+## 2026-12-15 - User administration RBAC review fixes
+
+- Preserve role assignment history when roles are retired and apply the critical-permission safeguards when a role is copied.
+- Check invitation authorization at the account's exact scope and recheck it when claiming and finalizing delivery.
+- Keep legacy campus-only assignments bound to their campus tenant. Limit drawer history to authorized tenants and record account audits at the affected scope.
+
+## 2026-12-15 - Admin Portal user administration and RBAC
+
+- Show role assignments across campuses within authorized tenants. Explain read-only assignments and reactivate eligible inactive records in place.
+- Protect effective SUPER_ADMIN and Django superuser accounts during administrative writes. Scheduled deactivation checks protection when it runs.
+- Add the Users w/o Assigned Roles drawer with scoped search, pagination, and assignment history.
+
 ## 2026-12-13 - Grading Period Locks button consistency
 
 - Equalize the Edit, Lock and Reopen row buttons while retaining the existing actions and confirmation form.

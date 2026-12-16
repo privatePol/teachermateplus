@@ -1,5 +1,7 @@
 {% extends "admin_portal/shared/form_page.html" %}
 
 {% block form_extra %}
-  {% include "admin_portal/security/_faculty_invitation_panel.html" %}
+  {% if not read_only %}
+    {% include "admin_portal/security/_faculty_invitation_panel.html" %}
+  {% endif %}
 {% endblock %}

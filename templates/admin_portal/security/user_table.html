@@ -46,12 +46,15 @@
           {% if show_inactive_tools %}<td>{% include "admin_portal/shared/inactive_usage_cell.html" %}</td>{% endif %}
           <td class="text-end">
             <div class="user-action-group" aria-label="User actions">
-            {% if row.can_control_login %}
+            {% if row.administration_read_only %}
+            <span class="badge text-bg-secondary" title="Protected administrator account">Read only</span>
+            {% endif %}
+            {% if row.can_control_login and not row.administration_read_only %}
             <button type="button" class="btn btn-sm btn-outline-danger user-action-btn" data-bs-toggle="modal" data-bs-target="#loginControl{{ row.id }}" aria-label="{% if row.login_disabled %}Enable{% else %}Disable{% endif %} Login for {{ row.username }}" title="{% if row.login_disabled %}Enable{% else %}Disable{% endif %} Login">
               <svg viewBox="0 0 24 24" aria-hidden="true" fill="none"><rect x="5" y="10" width="14" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>
             </button>
             {% endif %}
-            {% if "users.update" in effective_permissions %}
+            {% if row.can_update_account %}
             <a
               class="btn btn-sm btn-outline-primary user-action-btn"
               href="{% url 'admin_portal:user_update' row.id %}"
@@ -94,7 +97,7 @@
             </a>
             {% endif %}
             {% endif %}
-            {% if "user_roles.update" in effective_permissions %}
+            {% if row.can_open_roles %}
             <a
               class="btn btn-sm btn-outline-secondary user-action-btn"
               href="{% url 'admin_portal:user_roles' row.id %}"
@@ -110,11 +113,14 @@
               </svg>
             </a>
             {% endif %}
-            {% if show_inactive_tools %}
+            {% if show_inactive_tools and not row.administration_read_only %}
             {% include "admin_portal/shared/inactive_delete_action.html" with row=row %}
             {% endif %}
             </div>
-            {% if row.can_control_login %}
+            {% if row.administration_read_only %}
+            <span class="badge text-bg-secondary" title="Protected administrator account">Read only</span>
+            {% endif %}
+            {% if row.can_control_login and not row.administration_read_only %}
             <div class="modal fade text-start" id="loginControl{{ row.id }}" tabindex="-1" aria-labelledby="loginControlTitle{{ row.id }}" aria-hidden="true">
               <div class="modal-dialog"><div class="modal-content">
                 <form method="post" action="{% url 'admin_portal:user_login_control' row.id %}">

@@ -38,6 +38,7 @@ from apps.academics.models import (
 from apps.attendance.models import AttendanceRecord, AttendanceSession
 from apps.auditlog.models import AuditLog
 from apps.core.services.audit import AuditService
+from apps.core.services.scope import ScopeService
 from apps.core.services.email_assets import attach_logo_for_src, build_email_logo_context, format_email_subject
 from apps.enrollment.models import (
     ClassListChangeRequest,
@@ -774,7 +775,10 @@ class TenantSQLiteExportService:
         add(PredictionWhatIfDraft, PredictionWhatIfDraft.objects.filter(tenant_id=tenant_id))
         add(PredictionViewLog, PredictionViewLog.objects.filter(tenant_id=tenant_id))
         add(StudentAccountLink, StudentAccountLink.objects.filter(tenant_id=tenant_id))
-        add(AuditLog, AuditLog.objects.filter(tenant_id=tenant_id))
+        add(AuditLog, AuditService.visible_to(
+            AuditLog.objects.filter(tenant_id=tenant_id), requesting_user,
+            scope=ScopeService.build_scope(requesting_user, tenant_id=tenant_id),
+        ))
 
         user_ids = cls._collect_user_ids(rows)
         user_ids.add(requesting_user.id)

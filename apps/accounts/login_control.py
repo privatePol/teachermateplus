@@ -11,6 +11,7 @@ from apps.accounts.login_obligations import lock_login_users, retry_login_write 
 from apps.academics.models import FacultyAssignment
 from apps.core.services.audit import AuditService
 from apps.core.services.settings import SystemSettingService
+from apps.accounts.user_administration import SUPER_ADMIN, account_audit_scope, is_protected_account
 from apps.rbac.models import Permission, UserPermission, UserRole
 from apps.tenants.models import SystemSetting, Tenant
 
@@ -124,7 +125,7 @@ class LoginAccessService:
     @classmethod
     def can_manage(cls, *, actor, target, tenant_id, campus_id):
         scopes = cls.target_scopes(target)
-        administrative = target.is_staff or UserRole.objects.filter(
+        administrative = target.is_staff or is_protected_account(target) or UserRole.objects.filter(
             user=target, is_active=True, role__is_active=True,
             role__role_permissions__permission__code="admin_portal.access",
             role__role_permissions__permission__is_active=True,
@@ -134,7 +135,7 @@ class LoginAccessService:
 
     @staticmethod
     def _target_allowed(actor, target, scopes, administrative, tenant_id, campus_id, permitted, any_deny):
-        if actor.pk == target.pk or target.is_superuser:
+        if actor.pk == target.pk or target.is_superuser or not actor.is_active:
             return False
         if actor.is_superuser:
             if any(not t or not c for t, c in scopes) and any_deny:
@@ -162,6 +163,7 @@ class LoginAccessService:
             scopes[user_id].add((tenant, campus))
         admin_ids = set(roles.filter(role__role_permissions__permission__code="admin_portal.access", role__role_permissions__permission__is_active=True).values_list("user_id", flat=True))
         admin_ids.update(direct.filter(permission__code="admin_portal.access").values_list("user_id", flat=True))
+        admin_ids.update(roles.filter(role__code=SUPER_ADMIN).values_list("user_id", flat=True))
         any_deny = UserPermission.objects.filter(user=actor, permission__code__in=[cls.PERMISSION, "admin_portal.access"], permission__is_active=True, grant_type="DENY").exists()
         cache = {}
         def permitted(t, c):
@@ -188,7 +190,8 @@ class LoginAccessService:
             # Audit inserts also reference tenants, so delaying these locks
             # until after overriding events can deadlock a different admin's OFF.
             tenant_ids = set(ClearanceLoginDeadline.objects.filter(user=target).values_list("tenant_id", flat=True))
-            tenant_ids.add(tenant_id)
+            audit_scope = account_audit_scope(target)
+            tenant_ids.update({tenant_id, audit_scope.tenant_id})
             list(Tenant.objects.select_for_update().filter(pk__in=tenant_ids - {None}).order_by("pk").values_list("pk", flat=True))
             before = {"login_disabled": target.login_disabled, "version": target.login_access_version}
             now = timezone.now()
@@ -206,7 +209,7 @@ class LoginAccessService:
             revoked = ActivePortalSessionService.revoke_all(user=target)
             AuditService.log_event(
                 action="DISABLE_LOGIN" if disabled else "ENABLE_LOGIN", portal="ADMIN",
-                entity_type="User", entity_id=target.pk, actor=actor, tenant=tenant_id, campus=campus_id,
+                entity_type="User", entity_id=target.pk, actor=actor, **audit_scope.audit_kwargs(),
                 before_data=before, after_data={"login_disabled": disabled, "version": expected_version + 1},
                 metadata={"target_username": target.username, "changed_at": now, "revoked_sessions": revoked}, request=request,
             )

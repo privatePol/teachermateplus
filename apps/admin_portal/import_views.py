@@ -498,20 +498,6 @@ def faculty_invitation_resend_view(request, invitation_id: int):
         ),
         id=invitation_id,
     )
-    tenant_id = invitation.user.default_tenant_id
-    campus_id = invitation.user.default_campus_id
-    if not PermissionService.has_permission(
-        request.user,
-        "faculty_users.resend_invitation",
-        tenant_id=tenant_id,
-        campus_id=campus_id,
-    ):
-        return HttpResponseForbidden("You do not have permission to resend this invitation.")
-    if not request.user.is_superuser:
-        if tenant_id not in set(AdminScopeService.active_scoped_tenants(request).values_list("id", flat=True)):
-            return HttpResponseForbidden("Forbidden tenant scope.")
-        if campus_id not in set(AdminScopeService.active_scoped_campuses(request).values_list("id", flat=True)):
-            return HttpResponseForbidden("Forbidden campus scope.")
     try:
         result = FacultyInvitationService.send_or_resend(
             user=invitation.user,
@@ -520,7 +506,7 @@ def faculty_invitation_resend_view(request, invitation_id: int):
             request=request,
             resend=True,
         )
-    except (ValidationError, PermissionDenied) as exc:
+    except ValidationError as exc:
         messages.error(request, str(exc))
     else:
         if result.sent:

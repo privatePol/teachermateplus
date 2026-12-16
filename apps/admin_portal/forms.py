@@ -52,6 +52,7 @@ from apps.grading.services import (
     GradingGovernanceService,
 )
 from apps.navigation.models import MenuGroup, MenuItem
+from apps.rbac.role_administration import CriticalRoleChangeFields
 from apps.rbac.models import Permission, Role, UserRole
 from apps.students.models import Student
 from apps.student_portal.models import StudentAccountLink
@@ -66,6 +67,10 @@ def _normalize_correction_policy_period_key(period) -> str:
     # MIDTERM-REMEDIAL retain their own policy identity.
     return GradingGovernanceService.canonical_correction_period_key(period)
 
+
+from apps.accounts.user_administration import (
+    SUPER_ADMIN, default_scope_is_covered, effective_scopes,
+)
 
 User = get_user_model()
 
@@ -312,60 +317,6 @@ def _student_label(obj):
     first_name = (getattr(obj, "first_name", "") or "").strip()
     name = ", ".join(part for part in [last_name, first_name] if part)
     return f"{student_no} - {name}" if student_no and name else student_no or name or str(obj)
-
-
-def _resolve_user_default_scope_ids(user):
-    default_tenant_id = getattr(user, "default_tenant_id", None)
-    default_campus_id = getattr(user, "default_campus_id", None)
-    default_department_id = getattr(user, "default_department_id", None)
-    if default_tenant_id is None and default_campus_id:
-        default_tenant_id = (
-            Campus.objects.filter(id=default_campus_id).values_list("tenant_id", flat=True).first()
-        )
-    return default_tenant_id, default_campus_id, default_department_id
-
-
-def _assignment_covers_default_scope(
-    *,
-    assignment_tenant_id: int | None,
-    assignment_campus_id: int | None,
-    assignment_department_id: int | None,
-    default_tenant_id: int | None,
-    default_campus_id: int | None,
-    default_department_id: int | None,
-) -> bool:
-    if default_tenant_id and assignment_tenant_id not in (None, default_tenant_id):
-        return False
-    if default_campus_id and assignment_campus_id not in (None, default_campus_id):
-        return False
-    if default_department_id and assignment_department_id not in (None, default_department_id):
-        return False
-    return True
-
-
-def _user_has_active_role_covering_default_scope(
-    user,
-    *,
-    default_tenant_id: int | None,
-    default_campus_id: int | None,
-    default_department_id: int | None,
-):
-    assignments = UserRole.objects.filter(user=user, is_active=True, role__is_active=True).only(
-        "tenant_id",
-        "campus_id",
-        "department_id",
-    )
-    for assignment in assignments:
-        if _assignment_covers_default_scope(
-            assignment_tenant_id=assignment.tenant_id,
-            assignment_campus_id=assignment.campus_id,
-            assignment_department_id=assignment.department_id,
-            default_tenant_id=default_tenant_id,
-            default_campus_id=default_campus_id,
-            default_department_id=default_department_id,
-        ):
-            return True
-    return False
 
 
 class TenantForm(forms.ModelForm):
@@ -686,27 +637,15 @@ class UserUpdateForm(forms.ModelForm):
         if department and campus and department.campus_id != campus.id:
             raise DjangoValidationError("Default department must belong to the selected default campus.")
 
-        if self.instance and self.instance.pk and not self.instance.is_superuser:
-            default_tenant_id = tenant.id if tenant else None
-            default_campus_id = campus.id if campus else None
-            default_department_id = department.id if department else None
-            has_any_active_role = UserRole.objects.filter(
-                user=self.instance,
-                is_active=True,
-                role__is_active=True,
-            ).exists()
-            if has_any_active_role:
-                is_covered = _user_has_active_role_covering_default_scope(
-                    self.instance,
-                    default_tenant_id=default_tenant_id,
-                    default_campus_id=default_campus_id,
-                    default_department_id=default_department_id,
-                )
-                if not is_covered:
-                    raise DjangoValidationError(
-                        "Default tenant/campus/department is outside the user's active role scope. "
-                        "Assign a matching role scope first, or update role assignments."
-                    )
+        if self.instance.pk and not default_scope_is_covered(
+            self.instance, effective_scopes(self.instance),
+            target_scope=(tenant.pk if tenant else (campus.tenant_id if campus else None),
+                          campus.pk if campus else None, department.pk if department else None),
+        ):
+            raise DjangoValidationError(
+                "Default tenant/campus/department is outside the user's active role scope. "
+                "Assign a matching role scope first, or update role assignments."
+            )
         return cleaned
 
 
@@ -802,9 +741,14 @@ class UserRoleAssignmentForm(forms.Form):
     campus = forms.ModelChoiceField(queryset=Campus.objects.none(), required=False)
     department = forms.ModelChoiceField(queryset=Department.objects.none(), required=False)
 
-    def __init__(self, *args, tenant_queryset=None, campus_queryset=None, department_queryset=None, target_user=None, **kwargs):
+    def __init__(
+        self, *args, tenant_queryset=None, campus_queryset=None,
+        department_queryset=None, target_user=None, allow_reserved=False, **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self.target_user = target_user
+        if not allow_reserved:
+            self.fields["role"].queryset = self.fields["role"].queryset.exclude(code=SUPER_ADMIN)
         if tenant_queryset is not None:
             self.fields["tenant"].queryset = tenant_queryset
         if campus_queryset is not None:
@@ -859,33 +803,19 @@ class UserRoleAssignmentForm(forms.Form):
         if department and not campus:
             raise forms.ValidationError("Select a campus when assigning a department-scoped role.")
 
-        if self.target_user and not self.target_user.is_superuser:
-            default_tenant_id, default_campus_id, default_department_id = _resolve_user_default_scope_ids(self.target_user)
-            if default_tenant_id or default_campus_id or default_department_id:
-                new_assignment_covers_default = _assignment_covers_default_scope(
-                    assignment_tenant_id=tenant.id if tenant else None,
-                    assignment_campus_id=campus.id if campus else None,
-                    assignment_department_id=department.id if department else None,
-                    default_tenant_id=default_tenant_id,
-                    default_campus_id=default_campus_id,
-                    default_department_id=default_department_id,
-                )
-                if not new_assignment_covers_default:
-                    has_existing_cover = _user_has_active_role_covering_default_scope(
-                        self.target_user,
-                        default_tenant_id=default_tenant_id,
-                        default_campus_id=default_campus_id,
-                        default_department_id=default_department_id,
-                    )
-                    if not has_existing_cover:
-                        raise forms.ValidationError(
-                            "Role scope mismatch: this assignment does not include the user's default tenant/campus/department. "
-                            "Assign a matching scope first, or update the user's default scope."
-                        )
+        if self.target_user and not default_scope_is_covered(
+            self.target_user, effective_scopes(self.target_user),
+            adding=(tenant.pk if tenant else (campus.tenant_id if campus else None),
+                    campus.pk if campus else None, department.pk if department else None),
+        ):
+            raise forms.ValidationError(
+                "Role scope mismatch: this assignment does not include the user's default tenant/campus/department. "
+                "Assign a matching scope first, or update the user's default scope."
+            )
         return cleaned_data
 
 
-class RoleForm(forms.ModelForm):
+class RoleForm(forms.ModelForm, CriticalRoleChangeFields):
     source_role = forms.ModelChoiceField(
         queryset=Role.objects.none(),
         required=False,
@@ -897,12 +827,17 @@ class RoleForm(forms.ModelForm):
         model = Role
         fields = ["code", "name", "description", "is_active"]
 
-    def __init__(self, *args, role_queryset=None, include_copy_option: bool = True, **kwargs):
+    def __init__(self, *args, role_queryset=None, include_copy_option=True, include_critical_change=False, **kwargs):
         super().__init__(*args, **kwargs)
         if include_copy_option:
-            self.fields["source_role"].queryset = (role_queryset or Role.objects.filter(is_active=True)).order_by("name")
+            self.fields["source_role"].queryset = (
+                role_queryset if role_queryset is not None else Role.objects.filter(is_active=True)
+            ).order_by("name")
         else:
-            self.fields.pop("source_role", None)
+            self.fields.pop("source_role")
+            if not include_critical_change:
+                self.fields.pop("change_reason")
+                self.fields.pop("confirmation_phrase")
         _enforce_active_reference_choices(self)
 
     def clean_code(self):
@@ -912,24 +847,12 @@ class RoleForm(forms.ModelForm):
         return code
 
 
-class RolePermissionsForm(forms.Form):
+class RolePermissionsForm(CriticalRoleChangeFields):
     permissions = forms.ModelMultipleChoiceField(
         queryset=Permission.objects.filter(is_active=True).order_by("module", "action", "code"),
         required=False,
         widget=forms.CheckboxSelectMultiple,
     )
-    change_reason = forms.CharField(
-        required=False,
-        widget=forms.Textarea(attrs={"rows": 2}),
-        label="Reason for critical permission change",
-        help_text="Required only when critical access is added or removed.",
-    )
-    confirmation_phrase = forms.CharField(
-        required=False,
-        label="Typed confirmation",
-        help_text="Required only for critical permission changes.",
-    )
-
     def __init__(self, *args, role=None, **kwargs):
         super().__init__(*args, **kwargs)
         if role is not None:

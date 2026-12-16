@@ -29,10 +29,13 @@
   }
 </style>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
   <h2 class="h5 mb-0">Users</h2>
-  <div class="d-flex gap-2">
+  <div class="d-flex flex-wrap gap-2">
     {% if "users.read" in effective_permissions %}
+    <button type="button" id="users-without-roles-trigger" class="btn btn-sm btn-outline-secondary"
+            data-results-url="?{{ drawer_query }}" data-bs-toggle="offcanvas" data-bs-target="#users-without-roles"
+            aria-controls="users-without-roles">Users w/o Assigned Roles</button>
     <a class="btn btn-sm btn-outline-secondary" href="{% url 'admin_portal:login_lockout_list' %}">Login Lockouts</a>
     {% endif %}
     {% if "users.update" in effective_permissions %}
@@ -83,16 +86,95 @@
 
 {% include "admin_portal/security/user_table.html" with title="Inactive Records" users=inactive_users empty_text="No inactive users found." show_inactive_tools=True show_privacy_tools=False %}
 
+<div class="offcanvas offcanvas-end" id="users-without-roles" tabindex="-1"
+     aria-labelledby="users-without-roles-title" style="--bs-offcanvas-width: min(100vw, 48rem);"
+     {% if open_roles_drawer %}data-open-on-load{% endif %}>
+  <div class="offcanvas-header">
+    <h2 class="offcanvas-title h5" id="users-without-roles-title">Users w/o Assigned Roles</h2>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+  </div>
+  <div class="offcanvas-body">
+    <form method="get" id="users-without-roles-search" class="mb-3">
+      {% for key, value in list_filters.items %}
+      <input type="hidden" name="{{ key }}" value="{{ value }}">
+      {% endfor %}
+      <input type="hidden" name="roles_drawer" value="1">
+      <label class="form-label" for="users-without-roles-query">Search accounts</label>
+      <div class="input-group">
+        <input type="search" class="form-control" name="roles_q" id="users-without-roles-query"
+               placeholder="Name, username, or email" value="{{ roles_q }}">
+        <button class="btn btn-outline-secondary" type="submit">Search</button>
+      </div>
+    </form>
+    <div id="users-without-roles-results" aria-live="polite">
+      {% if open_roles_drawer %}{% include "admin_portal/security/users_without_roles_results.html" %}{% endif %}
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
 {{ block.super }}
 <script>
   document.addEventListener("DOMContentLoaded", function () {
-    if (typeof bootstrap === "undefined" || !bootstrap.Tooltip) return;
+    if (typeof bootstrap === "undefined") return;
     document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (element) {
       new bootstrap.Tooltip(element);
     });
+
+    const trigger = document.getElementById("users-without-roles-trigger");
+    const drawer = document.getElementById("users-without-roles");
+    if (!trigger || !bootstrap.Offcanvas) return;
+    const search = document.getElementById("users-without-roles-search");
+    const results = document.getElementById("users-without-roles-results");
+    let pending;
+    let loaded = drawer.hasAttribute("data-open-on-load");
+
+    async function loadResults(url, focusResults = false) {
+      if (pending) pending.abort();
+      const controller = new AbortController();
+      pending = controller;
+      url.searchParams.set("roles_drawer", "fragment");
+      results.setAttribute("aria-busy", "true");
+      try {
+        const response = await fetch(url, {signal: controller.signal});
+        if (!response.ok || response.redirected) throw new Error("Results unavailable");
+        const content = await response.text();
+        if (controller.signal.aborted) return;
+        results.innerHTML = content;
+        loaded = true;
+        if (focusResults && drawer.classList.contains("show")) results.querySelector("[data-results-heading]").focus();
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          results.textContent = "Unable to load accounts. Select Search to try again.";
+        }
+      } finally {
+        if (pending === controller) results.removeAttribute("aria-busy");
+      }
+    }
+
+    drawer.addEventListener("show.bs.offcanvas", function () {
+      if (!loaded) loadResults(new URL(trigger.dataset.resultsUrl, window.location.href));
+    });
+    drawer.addEventListener("shown.bs.offcanvas", function () {
+      document.getElementById("users-without-roles-query").focus();
+    });
+    search.addEventListener("submit", function (event) {
+      event.preventDefault();
+      const url = new URL(search.action);
+      url.search = new URLSearchParams(new FormData(search));
+      loadResults(url);
+    });
+    results.addEventListener("click", function (event) {
+      const link = event.target.closest("[data-roles-page]");
+      if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      loadResults(new URL(link.href), true);
+    });
+    if (loaded) {
+      drawer.addEventListener("hidden.bs.offcanvas", function () { trigger.focus(); }, {once: true});
+      bootstrap.Offcanvas.getOrCreateInstance(drawer).show(trigger);
+    }
   });
 </script>
 {% endblock %}

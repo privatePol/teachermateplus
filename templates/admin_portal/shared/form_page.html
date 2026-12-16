@@ -80,6 +80,9 @@
 {% endif %}
 <div class="card border-0 shadow-sm">
   <div class="card-body">
+    {% if read_only %}
+    <p class="text-muted">Read only. This is a protected administrator account.</p>
+    {% endif %}
     <form method="post" {% if form_enctype %}enctype="{{ form_enctype }}"{% endif %} novalidate>
       {% csrf_token %}
       {% if request.GET.next or request.POST.next %}
@@ -96,7 +99,7 @@
         {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
       </div>
       {% endfor %}
-      <button class="btn btn-primary" type="submit">Save</button>
+      {% if not read_only %}<button class="btn btn-primary" type="submit">Save</button>{% endif %}
     </form>
   </div>
 </div>
@@ -104,6 +107,7 @@
 {% if form_extra_template %}
   {% include form_extra_template %}
 {% endif %}
+{% if not read_only %}
 <script>
   document.addEventListener("DOMContentLoaded", function () {
     const parentForms = new Set();
@@ -416,4 +420,5 @@
     });
   });
 </script>
+{% endif %}
 {% endblock %}

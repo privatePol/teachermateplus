@@ -1289,9 +1289,12 @@
             <li>New-user emails use only the public TeacherMate+ root link. Give the Admin Portal URL separately only to authorized administrative users.</li>
             <li>Give only the permissions the user needs.</li>
             <li>Use the role-permission descriptions to understand what each permission group controls.</li>
-            <li>Use <code>user_roles.update</code> for assigning roles on user accounts. Use <code>roles.update</code> only for editing the role definition and its permission set.</li>
+            <li>Open <strong>Users w/o Assigned Roles</strong> to find active or inactive accounts without an effective role. Search by name, username, or email and review the assignment history you are authorized to see.</li>
+            <li>Use <code>user_roles.update</code> to manage individual assignments. The role page shows assignments across authorized tenants and shows changes only where you have authority for the assignment's tenant, campus, and department.</li>
+            <li>Use <code>roles.update</code> to maintain role definitions and their permissions. Only Django superusers can maintain the reserved <code>SUPER_ADMIN</code> definition or change protected administrator accounts through the permitted workflows.</li>
+            <li>Retain inactive roles that have assignment history. Changing a shared role's state requires authority for each affected assignment and account. Restoring or copying critical permissions requires delegation authority, a reason, and typed confirmation.</li>
             <li>For users who are both admin and faculty, give both portal permissions.</li>
-            <li>Use scheduled faculty deactivation when a faculty account should end later.</li>
+            <li>Use scheduled faculty deactivation when a faculty account should end later. The job checks account protection again before deactivating the account.</li>
             <li>If email OTP is enabled, make sure the user's email is correct.</li>
             <li>Forgot-password OTP is sent only to active users with Admin Portal access.</li>
             <li>Recommended login lockout baseline: <strong>5 failed attempts</strong> within <strong>15 minutes</strong>, with a <strong>15-minute</strong> lockout.</li>
@@ -1371,7 +1374,7 @@
         <div>
           <ul class="guide-list">
             <li>Use dashboards and reports to monitor submissions, failures, and exceptions.</li>
-            <li>Use audit logs to check important actions.</li>
+            <li>Use audit logs to check important actions. Audit visibility follows your TMP tenant, campus, and audit permissions in both admin interfaces and tenant SQLite exports. Account events with ambiguous organization scope require global audit access.</li>
             <li>Use <strong>Recent Critical Actions</strong> for a quick review of resets, hotfixes, reopens, corrections, and critical permission changes.</li>
             <li>Review correction/reopen actions before official release.</li>
             <li>Use Faculty Activity Monitor to find faculty who have not logged in, created activities, or encoded grades.</li>

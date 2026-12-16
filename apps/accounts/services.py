@@ -15,7 +15,7 @@ from django.conf import settings
 from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY, get_user_model
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.sessions.models import Session
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import EmailMultiAlternatives
 from django.db import OperationalError, connection, transaction
 from django.template.loader import render_to_string
@@ -24,6 +24,8 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 from PIL import Image
 
+from apps.accounts.login_obligations import lock_login_users, retry_login_write
+from apps.accounts.user_administration import AccountScope, account_audit_scope, default_scope, is_protected_account, lock_account_mutation, with_protected_status
 from apps.accounts.models import (
     ActivePortalSession,
     LoginOtpChallenge,
@@ -248,6 +250,8 @@ class UserDeactivationService:
         return ActivePortalSessionService.revoke_all(user=user)
 
     @classmethod
+    @retry_login_write
+    @transaction.atomic
     def schedule(
         cls,
         *,
@@ -257,13 +261,17 @@ class UserDeactivationService:
         reason: str | None = None,
         request=None,
     ) -> UserDeactivationSchedule:
-        if user.is_superuser:
-            raise ValidationError("Superuser accounts cannot be scheduled for deactivation.")
+        actor, user = lock_account_mutation(actor, user.pk)
+        if is_protected_account(user):
+            raise ValidationError("Protected administrator accounts cannot be scheduled for deactivation.")
+        if not AccountScope(actor, "users.update").visible_accounts().filter(pk=user.pk).exists():
+            raise PermissionDenied("You do not have permission to schedule deactivation for this account.")
         if not user.is_active:
             raise ValidationError("This account is already inactive.")
         if scheduled_for <= timezone.now():
             raise ValidationError("Choose a future deactivation date and time.")
 
+        audit_scope = account_audit_scope(user)
         pending = UserDeactivationSchedule.objects.filter(
             user=user,
             status=UserDeactivationSchedule.Status.PENDING,
@@ -294,8 +302,7 @@ class UserDeactivationService:
             entity_type="UserDeactivationSchedule",
             entity_id=schedule.id,
             actor=actor,
-            tenant=getattr(user, "default_tenant_id", None),
-            campus=getattr(user, "default_campus_id", None),
+            **audit_scope.audit_kwargs(),
             before_data={"cancelled_pending": before_rows},
             after_data={
                 "user_id": user.id,
@@ -308,7 +315,13 @@ class UserDeactivationService:
         return schedule
 
     @classmethod
+    @retry_login_write
+    @transaction.atomic
     def cancel(cls, *, schedule: UserDeactivationSchedule, actor, request=None) -> UserDeactivationSchedule:
+        actor, user = lock_account_mutation(actor, schedule.user_id)
+        if not AccountScope(actor, "users.update").visible_accounts().filter(pk=user.pk).exists():
+            raise PermissionDenied("You do not have permission to cancel deactivation for this account.")
+        schedule = UserDeactivationSchedule.objects.get(pk=schedule.pk, user=user)
         if schedule.status != UserDeactivationSchedule.Status.PENDING:
             raise ValidationError("Only pending deactivation schedules can be cancelled.")
         before = {
@@ -316,6 +329,7 @@ class UserDeactivationService:
             "scheduled_for": schedule.scheduled_for,
             "reason": schedule.reason,
         }
+        audit_scope = account_audit_scope(user)
         schedule.status = UserDeactivationSchedule.Status.CANCELLED
         schedule.cancelled_by_user = actor
         schedule.cancelled_at = timezone.now()
@@ -326,8 +340,7 @@ class UserDeactivationService:
             entity_type="UserDeactivationSchedule",
             entity_id=schedule.id,
             actor=actor,
-            tenant=getattr(schedule.user, "default_tenant_id", None),
-            campus=getattr(schedule.user, "default_campus_id", None),
+            **audit_scope.audit_kwargs(),
             before_data=before,
             after_data={
                 "status": schedule.status,
@@ -341,65 +354,74 @@ class UserDeactivationService:
     @classmethod
     def apply_due(cls, *, at=None, actor=None, limit: int | None = None, dry_run: bool = False):
         now = at or timezone.now()
-        due_qs = (
-            UserDeactivationSchedule.objects.select_related("user", "user__default_tenant", "user__default_campus")
-            .filter(status=UserDeactivationSchedule.Status.PENDING, scheduled_for__lte=now, user__is_active=True)
-            .order_by("scheduled_for", "id")
-        )
+        due_qs = with_protected_status(
+            UserDeactivationSchedule.objects.filter(
+                status=UserDeactivationSchedule.Status.PENDING, scheduled_for__lte=now,
+                user__is_active=True, user__is_superuser=False,
+            ), user_field="user_id",
+        ).filter(has_super_admin_role=False).select_related("user").order_by("scheduled_for", "id")
         if limit is not None:
             due_qs = due_qs[:limit]
         rows = []
-        for schedule in list(due_qs):
-            user = schedule.user
-            row = {
-                "schedule_id": schedule.id,
-                "user_id": user.id,
-                "username": user.username,
-                "scheduled_for": schedule.scheduled_for,
-                "dry_run": dry_run,
-            }
-            rows.append(row)
+        for schedule in due_qs:
             if dry_run:
-                continue
+                try:
+                    default_scope(schedule.user, strict=True)
+                except PermissionDenied:
+                    continue
+                row = cls._scheduled_row(schedule, dry_run=True)
+            else:
+                row = cls._apply_one(schedule, at=now, actor=actor)
+            if row is not None:
+                rows.append(row)
+        return {"checked_at": now, "count": len(rows), "dry_run": dry_run, "rows": rows}
 
-            before_user = {
-                "id": user.id,
-                "username": user.username,
-                "is_active": user.is_active,
-            }
-            user.is_active = False
-            user.save(update_fields=["is_active", "updated_at"])
-            session_count = cls._clear_user_sessions(user=user)
-            schedule.status = UserDeactivationSchedule.Status.APPLIED
-            schedule.applied_by_user = actor
-            schedule.applied_at = now
-            schedule.save(update_fields=["status", "applied_by_user", "applied_at", "updated_at"])
-            row["cleared_session_count"] = session_count
-            AuditService.log_event(
-                action="APPLY_DEACTIVATION",
-                portal="SYSTEM" if actor is None else "ADMIN",
-                entity_type="User",
-                entity_id=user.id,
-                actor=actor,
-                tenant=getattr(user, "default_tenant_id", None),
-                campus=getattr(user, "default_campus_id", None),
-                before_data=before_user,
-                after_data={
-                    "id": user.id,
-                    "username": user.username,
-                    "is_active": user.is_active,
-                    "schedule_id": schedule.id,
-                    "applied_at": schedule.applied_at,
-                    "cleared_session_count": session_count,
-                },
-                metadata={"mode": "SCHEDULED_USER_DEACTIVATION"},
-            )
+    @staticmethod
+    def _scheduled_row(schedule, *, dry_run):
         return {
-            "checked_at": now,
-            "count": len(rows),
-            "dry_run": dry_run,
-            "rows": rows,
+            "schedule_id": schedule.pk, "user_id": schedule.user_id, "username": schedule.user.username,
+            "scheduled_for": schedule.scheduled_for, "dry_run": dry_run,
         }
+
+    @classmethod
+    @retry_login_write
+    @transaction.atomic
+    def _apply_one(cls, candidate, *, at, actor):
+        users = lock_login_users([candidate.user_id, getattr(actor, "pk", None)])
+        user = users.get(candidate.user_id)
+        if user is None or not user.is_active or is_protected_account(user):
+            return None
+        actor = users.get(actor.pk) if actor is not None else None
+        schedule = UserDeactivationSchedule.objects.select_for_update().filter(
+            pk=candidate.pk, user=user, status=UserDeactivationSchedule.Status.PENDING, scheduled_for__lte=at,
+        ).first()
+        if schedule is None:
+            return None
+        try:
+            audit_scope = account_audit_scope(user)
+        except PermissionDenied:
+            return None
+        schedule.user = user
+        row = cls._scheduled_row(schedule, dry_run=False)
+        before_user = {"id": user.pk, "username": user.username, "is_active": user.is_active}
+        user.is_active = False
+        user.save(update_fields=["is_active", "updated_at"])
+        session_count = cls._clear_user_sessions(user=user)
+        schedule.status = UserDeactivationSchedule.Status.APPLIED
+        schedule.applied_by_user = actor
+        schedule.applied_at = at
+        schedule.save(update_fields=["status", "applied_by_user", "applied_at", "updated_at"])
+        row["cleared_session_count"] = session_count
+        AuditService.log_event(
+            action="APPLY_DEACTIVATION", portal="SYSTEM" if actor is None else "ADMIN",
+            entity_type="User", entity_id=user.pk, actor=actor, **audit_scope.audit_kwargs(), before_data=before_user,
+            after_data={
+                **before_user, "is_active": False, "schedule_id": schedule.pk,
+                "applied_at": at, "cleared_session_count": session_count,
+            },
+            metadata={"mode": "SCHEDULED_USER_DEACTIVATION"},
+        )
+        return row
 
 
 @dataclass

@@ -2722,6 +2722,41 @@ class BulkImportService:
             )
         raise ValidationError("Unsupported import type.")
 
+    @staticmethod
+    def _record_faculty_import_invitation(
+        *, user, role_assignment, row, actor, email_system_enabled, email_requested, request,
+    ):
+        metadata = {"user_id": user.pk, "role_assignment_id": role_assignment.pk if role_assignment else None}
+        failure_reason = None
+        if not email_system_enabled:
+            status = FacultyInvitation.Status.DISABLED_BY_SYSTEM
+            code = "CREATED_EMAIL_DISABLED"
+        elif not email_requested:
+            status = FacultyInvitation.Status.NOT_REQUESTED
+            code = "CREATED_INVITATION_NOT_REQUESTED"
+        else:
+            try:
+                result = FacultyInvitationService.send_or_resend(
+                    user=user, actor=actor, originating_import_row=row, request=request, resend=False,
+                )
+            except (ValidationError, PermissionDenied) as exc:
+                status = FacultyInvitation.Status.FAILED
+                code = "CREATED_INVITATION_FAILED"
+                failure_reason = type(exc).__name__
+            else:
+                metadata.update(invitation_id=result.invitation.pk, invitation_status=result.invitation.status)
+                return ("CREATED_INVITATION_SENT" if result.sent else "CREATED_INVITATION_FAILED"), metadata
+
+        try:
+            invitation = FacultyInvitationService.record_without_delivery(
+                user=user, actor=actor, originating_import_row=row, status=status, failure_reason=failure_reason,
+            )
+        except PermissionDenied:
+            # The account may have been promoted after provisioning committed.
+            # Keep the completed import row and leave the invitation untouched.
+            return "CREATED_INVITATION_FAILED", {**metadata, "error_type": "PermissionDenied"}
+        return code, {**metadata, "invitation_id": invitation.pk, "invitation_status": invitation.status}
+
     @classmethod
     def confirm_batch(
         cls,
@@ -2848,69 +2883,11 @@ class BulkImportService:
                 if not faculty_created:
                     row.result_code = "SKIPPED_EXISTING"
                     row.result_metadata_json = {"user_id": entity_obj.id}
-                elif not email_system_enabled:
-                    invitation = FacultyInvitationService.record_without_delivery(
-                        user=entity_obj,
-                        actor=actor,
-                        originating_import_row=row,
-                        status=FacultyInvitation.Status.DISABLED_BY_SYSTEM,
-                    )
-                    row.result_code = "CREATED_EMAIL_DISABLED"
-                    row.result_metadata_json = {
-                        "user_id": entity_obj.id,
-                        "role_assignment_id": role_assignment.id if role_assignment else None,
-                        "invitation_id": invitation.id,
-                        "invitation_status": invitation.status,
-                    }
-                elif not email_requested:
-                    invitation = FacultyInvitationService.record_without_delivery(
-                        user=entity_obj,
-                        actor=actor,
-                        originating_import_row=row,
-                        status=FacultyInvitation.Status.NOT_REQUESTED,
-                    )
-                    row.result_code = "CREATED_INVITATION_NOT_REQUESTED"
-                    row.result_metadata_json = {
-                        "user_id": entity_obj.id,
-                        "role_assignment_id": role_assignment.id if role_assignment else None,
-                        "invitation_id": invitation.id,
-                        "invitation_status": invitation.status,
-                    }
                 else:
-                    try:
-                        delivery = FacultyInvitationService.send_or_resend(
-                            user=entity_obj,
-                            actor=actor,
-                            originating_import_row=row,
-                            request=request,
-                            resend=False,
-                        )
-                    except (ValidationError, PermissionDenied) as exc:
-                        invitation = FacultyInvitationService.record_without_delivery(
-                            user=entity_obj,
-                            actor=actor,
-                            originating_import_row=row,
-                            status=FacultyInvitation.Status.FAILED,
-                        )
-                        invitation.failure_reason = type(exc).__name__
-                        invitation.save(update_fields=["failure_reason", "updated_at"])
-                        row.result_code = "CREATED_INVITATION_FAILED"
-                        row.result_metadata_json = {
-                            "user_id": entity_obj.id,
-                            "role_assignment_id": role_assignment.id if role_assignment else None,
-                            "invitation_id": invitation.id,
-                            "invitation_status": invitation.status,
-                        }
-                    else:
-                        row.result_code = (
-                            "CREATED_INVITATION_SENT" if delivery.sent else "CREATED_INVITATION_FAILED"
-                        )
-                        row.result_metadata_json = {
-                            "user_id": entity_obj.id,
-                            "role_assignment_id": role_assignment.id if role_assignment else None,
-                            "invitation_id": delivery.invitation.id,
-                            "invitation_status": delivery.invitation.status,
-                        }
+                    row.result_code, row.result_metadata_json = cls._record_faculty_import_invitation(
+                        user=entity_obj, role_assignment=role_assignment, row=row, actor=actor,
+                        email_system_enabled=email_system_enabled, email_requested=email_requested, request=request,
+                    )
             row.save(
                 update_fields=[
                     "row_status",

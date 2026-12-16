@@ -42,7 +42,9 @@
           <td>{{ role.permission_count }}</td>
           {% if show_delete %}<td>{{ role.assignment_count }}</td>{% endif %}
           <td class="text-end">
-            {% if "roles.update" in effective_permissions %}
+            {% if role.code == "SUPER_ADMIN" and not request.user.is_superuser %}
+            <span class="badge text-bg-secondary" title="Reserved administrator role">Read only</span>
+            {% elif "roles.update" in effective_permissions %}
             <div class="role-action-group" aria-label="Role actions">
               <a
                 class="btn btn-sm btn-outline-secondary role-action-btn"
@@ -68,7 +70,9 @@
                   <path d="m9 12 2 2 4-4"></path>
                 </svg>
               </a>
-              {% if show_delete %}
+              {% if show_delete and role.assignment_count %}
+              <span class="small text-muted">Retain inactive role for assignment history</span>
+              {% elif show_delete and not role.is_system %}
               <form class="role-delete-form" method="post" action="{% url 'admin_portal:role_delete' role.id %}">
                 {% csrf_token %}
                 <input
