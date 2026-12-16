@@ -1290,7 +1290,10 @@
             <li>Give only the permissions the user needs.</li>
             <li>Use the role-permission descriptions to understand what each permission group controls.</li>
             <li>Open <strong>Users w/o Assigned Roles</strong> to find active or inactive accounts without an effective role. Search by name, username, or email and review the assignment history you are authorized to see.</li>
-            <li>Use <code>user_roles.update</code> to manage individual assignments. The role page shows assignments across authorized tenants and shows changes only where you have authority for the assignment's tenant, campus, and department.</li>
+            <li>Account edits and password changes use the account's default scope. To work across campuses, grant Manage Accounts Across Campuses at the target scope along with the action permission.</li>
+            <li>Enabling or disabling login affects the whole account. Manage User Login must cover the default scope and all active role and teaching assignments, including their departments. A role with no department requires authority at its broader scope.</li>
+            <li>A Django superuser removing a role that covers the current defaults can select a remaining campus assignment and confirm the replacement. Both changes are recorded in the audit log.</li>
+            <li>Search Users Across Campuses lets a campus administrator find existing users in the authorized tenant. The role page shows authorized assignments. Assign User Roles covers adding and reactivating assignments. Deactivate User Roles is separate. Both require authority at the assignment campus and department.</li>
             <li>Use <code>roles.update</code> to maintain role definitions and their permissions. Only Django superusers can maintain the reserved <code>SUPER_ADMIN</code> definition or change protected administrator accounts through the permitted workflows.</li>
             <li>Retain inactive roles that have assignment history. Changing a shared role's state requires authority for each affected assignment and account. Restoring or copying critical permissions requires delegation authority, a reason, and typed confirmation.</li>
             <li>For users who are both admin and faculty, give both portal permissions.</li>

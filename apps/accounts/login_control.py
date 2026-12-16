@@ -11,7 +11,9 @@ from apps.accounts.login_obligations import lock_login_users, retry_login_write 
 from apps.academics.models import FacultyAssignment
 from apps.core.services.audit import AuditService
 from apps.core.services.settings import SystemSettingService
-from apps.accounts.user_administration import SUPER_ADMIN, account_audit_scope, is_protected_account
+from apps.accounts.user_administration import (
+    SUPER_ADMIN, AccountScope, account_audit_scope, default_scope, effective_assignments,
+)
 from apps.rbac.models import Permission, UserPermission, UserRole
 from apps.tenants.models import SystemSetting, Tenant
 
@@ -113,75 +115,100 @@ class LoginAccessService:
         ).filter(cls._scope_filter(tenant_id, campus_id)).exists()
 
     @classmethod
-    def target_scopes(cls, user):
-        scopes = set()
-        if user.default_tenant_id or user.default_campus_id:
-            scopes.add((user.default_tenant_id, user.default_campus_id))
-        scopes.update(UserRole.objects.filter(user=user, is_active=True, role__is_active=True).values_list("tenant_id", "campus_id"))
-        scopes.update(UserPermission.objects.filter(user=user, permission__is_active=True, grant_type="ALLOW").values_list("tenant_id", "campus_id"))
-        scopes.update(FacultyAssignment.objects.filter(faculty_user=user, is_active=True).values_list("offering__tenant_id", "offering__campus_id"))
-        return scopes
+    def _manual_access(cls, users, *, actor, tenant_id, campus_id):
+        """Evaluate the same account-wide operation for list rows and locked writes."""
+        users = list(users)
+        allowed = dict.fromkeys((user.pk for user in users), False)
+        if not actor.is_active or actor.login_disabled:
+            return allowed
+
+        authority = AccountScope(actor, cls.PERMISSION)
+        portal = AccountScope(actor, "admin_portal.access")
+        direct_denials = authority.denies | portal.denies
+        if not authority.grants or any(
+            tenant in (None, tenant_id) and campus in (None, campus_id)
+            for tenant, campus in direct_denials
+        ):
+            return allowed
+
+        owners = {}
+        for user in users:
+            try:
+                owners[user.pk] = default_scope(user, strict=True)
+            except PermissionDenied:
+                continue
+        scopes = {pk: {owner} if any(owner) else set() for pk, owner in owners.items()}
+        roles = effective_assignments().filter(user_id__in=scopes)
+        direct = UserPermission.objects.filter(
+            user_id__in=scopes, permission__is_active=True, grant_type=UserPermission.GrantType.ALLOW,
+        )
+        loadings = FacultyAssignment.objects.filter(faculty_user_id__in=scopes, is_active=True)
+        for pk, tenant, campus, department, campus_tenant in roles.values_list(
+            "user_id", "tenant_id", "campus_id", "department_id", "campus__tenant_id",
+        ):
+            scopes[pk].add((tenant or campus_tenant, campus, department))
+        for pk, tenant, campus, campus_tenant in direct.values_list(
+            "user_id", "tenant_id", "campus_id", "campus__tenant_id",
+        ):
+            # Direct grants have no department dimension.
+            scopes[pk].add((tenant or campus_tenant, campus, None))
+        for pk, tenant, campus, department in loadings.values_list(
+            "faculty_user_id", "offering__tenant_id", "offering__campus_id", "offering__department_id",
+        ):
+            scopes[pk].add((tenant, campus, department))
+
+        admin_ids = set(roles.filter(
+            Q(role__code=SUPER_ADMIN) | Q(
+                role__role_permissions__permission__code="admin_portal.access",
+                role__role_permissions__permission__is_active=True,
+            ),
+        ).values_list("user_id", flat=True))
+        admin_ids.update(direct.filter(permission__code="admin_portal.access").values_list("user_id", flat=True))
+
+        for user in users:
+            if user.pk not in scopes or actor.pk == user.pk or user.is_superuser:
+                continue
+            affected = scopes[user.pk]
+            if actor.is_superuser:
+                # Preserve the global administrator rule for unbounded accounts.
+                if direct_denials and any(tenant is None or campus is None for tenant, campus, _ in affected):
+                    continue
+                allowed[user.pk] = all(
+                    authority.allows(*scope) and not portal.is_denied(*scope[:2]) for scope in affected
+                )
+                continue
+
+            owner = owners[user.pk]
+            if user.is_staff or user.pk in admin_ids or not owner[0] or not owner[1]:
+                continue
+            # A department grant cannot cover a sibling or a NULL (broad)
+            # department. An exact campus-wide grant can cover either.
+            allowed[user.pk] = all(
+                scope[0] == owner[0]
+                and not portal.is_denied(*scope[:2])
+                and authority.allows_account_scope(actor, scope)
+                for scope in affected
+            )
+        return allowed
 
     @classmethod
     def can_manage(cls, *, actor, target, tenant_id, campus_id):
-        scopes = cls.target_scopes(target)
-        administrative = target.is_staff or is_protected_account(target) or UserRole.objects.filter(
-            user=target, is_active=True, role__is_active=True,
-            role__role_permissions__permission__code="admin_portal.access",
-            role__role_permissions__permission__is_active=True,
-        ).exists() or UserPermission.objects.filter(user=target, permission__code="admin_portal.access", permission__is_active=True, grant_type="ALLOW").exists()
-        any_deny = UserPermission.objects.filter(user=actor, permission__code__in=[cls.PERMISSION, "admin_portal.access"], grant_type="DENY", permission__is_active=True).exists()
-        return cls._target_allowed(actor, target, scopes, administrative, tenant_id, campus_id, lambda t, c: cls.has_management_permission(actor, t, c), any_deny)
-
-    @staticmethod
-    def _target_allowed(actor, target, scopes, administrative, tenant_id, campus_id, permitted, any_deny):
-        if actor.pk == target.pk or target.is_superuser or not actor.is_active:
-            return False
-        if actor.is_superuser:
-            if any(not t or not c for t, c in scopes) and any_deny:
-                return False
-            # Global/unbounded targets require a global permission check too.
-            return all(permitted(t, c) for t, c in (scopes | {(tenant_id, campus_id)}))
-        if not tenant_id or not campus_id or scopes != {(tenant_id, campus_id)}:
-            return False
-        # A scoped operator cannot lock out an administrative account. A
-        # different superuser remains able to administer ordinary admin users.
-        return not administrative and permitted(tenant_id, campus_id)
+        return cls._manual_access([target], actor=actor, tenant_id=tenant_id, campus_id=campus_id)[target.pk]
 
     @classmethod
     def decorate_users(cls, users, *, actor, tenant_id, campus_id):
-        """Batch UI facts only; mutations independently reload and authorize."""
-        scopes = {u.pk: {(u.default_tenant_id, u.default_campus_id)} if u.default_tenant_id or u.default_campus_id else set() for u in users}
-        roles = UserRole.objects.filter(user_id__in=scopes, is_active=True, role__is_active=True)
-        direct = UserPermission.objects.filter(user_id__in=scopes, permission__is_active=True, grant_type="ALLOW")
-        assignments = FacultyAssignment.objects.filter(faculty_user_id__in=scopes, is_active=True)
-        for user_id, tenant, campus in roles.values_list("user_id", "tenant_id", "campus_id"):
-            scopes[user_id].add((tenant, campus))
-        for user_id, tenant, campus in direct.values_list("user_id", "tenant_id", "campus_id"):
-            scopes[user_id].add((tenant, campus))
-        for user_id, tenant, campus in assignments.values_list("faculty_user_id", "offering__tenant_id", "offering__campus_id"):
-            scopes[user_id].add((tenant, campus))
-        admin_ids = set(roles.filter(role__role_permissions__permission__code="admin_portal.access", role__role_permissions__permission__is_active=True).values_list("user_id", flat=True))
-        admin_ids.update(direct.filter(permission__code="admin_portal.access").values_list("user_id", flat=True))
-        admin_ids.update(roles.filter(role__code=SUPER_ADMIN).values_list("user_id", flat=True))
-        any_deny = UserPermission.objects.filter(user=actor, permission__code__in=[cls.PERMISSION, "admin_portal.access"], permission__is_active=True, grant_type="DENY").exists()
-        cache = {}
-        def permitted(t, c):
-            if (t, c) not in cache:
-                cache[t, c] = cls.has_management_permission(actor, t, c)
-            return cache[t, c]
+        users = list(users)
+        access = cls._manual_access(users, actor=actor, tenant_id=tenant_id, campus_id=campus_id)
         for user in users:
-            user.can_control_login = cls._target_allowed(actor, user, scopes[user.pk], user.is_staff or user.pk in admin_ids, tenant_id, campus_id, permitted, any_deny)
+            user.can_control_login = access[user.pk]
 
     @classmethod
     @retry_sqlite_write
     def set_manual(cls, *, actor, target_id, disabled, expected_version, tenant_id, campus_id, request=None):
         from apps.accounts.services import ActivePortalSessionService
         with transaction.atomic():
-            target = lock_login_users([target_id, actor.pk])[target_id]
-            # Refresh the actor as well: a cached request must not grant a
-            # recently disabled administrator authority to mutate login state.
-            actor = User.objects.get(pk=actor.pk)
+            users = lock_login_users([target_id, actor.pk])
+            target, actor = users[target_id], users[actor.pk]
             if not cls.can_manage(actor=actor, target=target, tenant_id=tenant_id, campus_id=campus_id):
                 raise PermissionDenied("You cannot change login access for this account and scope.")
             if target.login_access_version != expected_version or target.login_disabled == disabled:

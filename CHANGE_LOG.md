@@ -1,3 +1,13 @@
+## 2026-12-16 - Department scope for login control
+
+- Enable and disable login only when the administrator covers the account's default scope and every affected active assignment, including its department.
+- Use the same authorization for Users page controls and the update after locking the accounts.
+
+## 2026-12-16 - Configurable User Administration privileges
+
+- Separate cross-campus account discovery from account ownership and role changes.
+- Make password changes and role deactivation separately configurable. A Django superuser can confirm a replacement default scope when removing an assignment that covers the current defaults.
+
 ## 2026-12-15 - Audit visibility parity
 
 - Apply the same audit visibility rules in Admin Portal, Django admin, and the audit portion of tenant SQLite exports.

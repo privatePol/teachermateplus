@@ -264,7 +264,7 @@ class UserDeactivationService:
         actor, user = lock_account_mutation(actor, user.pk)
         if is_protected_account(user):
             raise ValidationError("Protected administrator accounts cannot be scheduled for deactivation.")
-        if not AccountScope(actor, "users.update").visible_accounts().filter(pk=user.pk).exists():
+        if not AccountScope(actor, "users.update").for_account_mutation(actor).filter(pk=user.pk).exists():
             raise PermissionDenied("You do not have permission to schedule deactivation for this account.")
         if not user.is_active:
             raise ValidationError("This account is already inactive.")
@@ -319,7 +319,7 @@ class UserDeactivationService:
     @transaction.atomic
     def cancel(cls, *, schedule: UserDeactivationSchedule, actor, request=None) -> UserDeactivationSchedule:
         actor, user = lock_account_mutation(actor, schedule.user_id)
-        if not AccountScope(actor, "users.update").visible_accounts().filter(pk=user.pk).exists():
+        if not AccountScope(actor, "users.update").for_account_mutation(actor).filter(pk=user.pk).exists():
             raise PermissionDenied("You do not have permission to cancel deactivation for this account.")
         schedule = UserDeactivationSchedule.objects.get(pk=schedule.pk, user=user)
         if schedule.status != UserDeactivationSchedule.Status.PENDING:

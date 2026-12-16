@@ -39,8 +39,10 @@ from apps.accounts.faculty_provisioning import FacultyInvitationService, ScopedU
 from apps.accounts.services import UserDeactivationService
 from apps.accounts.login_obligations import lock_login_users, retry_login_write
 from apps.accounts.user_administration import (
+    ASSIGN_ROLES, CHANGE_PASSWORD, DEACTIVATE_ROLES, MANAGE_ACROSS_CAMPUSES, SEARCH_ACROSS_CAMPUSES,
     SUPER_ADMIN, AccountAuditScope, AccountScope, account_audit_scope, assignment_scope, covers_default_scope, default_scope,
-    effective_assignments, effective_scopes, is_protected_account, role_deletion_reason,
+    discoverable_accounts, effective_assignments, effective_scopes, is_protected_account,
+    replacement_default_assignments, role_deletion_reason,
     lock_account_mutation, require_account_mutation, require_role_mutation, role_target_accounts,
     visible_assignments,
     with_protected_status,
@@ -979,7 +981,7 @@ def inactive_record_delete_view(request, model_key: str, object_id: int):
             raise PermissionDenied
         get_object_or_404(authority.visible_accounts().only("pk"), pk=object_id)
         actor, row = lock_account_mutation(request.user, object_id)
-        if not AccountScope(actor, INACTIVE_RECORD_DELETE_PERMISSION).visible_accounts().filter(pk=row.pk).exists():
+        if not AccountScope(actor, INACTIVE_RECORD_DELETE_PERMISSION).for_account_mutation(actor).filter(pk=row.pk).exists():
             raise Http404("Account not found.")
     else:
         row = get_object_or_404(config["queryset"](request), id=object_id)
@@ -1473,7 +1475,10 @@ def _scoped_login_lockout_queryset(request):
     ).order_by("-updated_at", "portal_code", "username")
     if request.user.is_superuser:
         return queryset
-    visible = _administrable_users(request, "users.read")
+    read = AccountScope(request.user, "users.read")
+    visible = read.visible_accounts() | read.expanded_default_accounts(
+        AccountScope(request.user, MANAGE_ACROSS_CAMPUSES), exact_boundary=True,
+    )
     known_accounts = User.objects.filter(username__iexact=OuterRef("username"))
     unscoped_matches = known_accounts.exclude(pk__in=visible.values("pk"))
     return queryset.filter(
@@ -6473,7 +6478,7 @@ def _active_user_activity_rows(request, limit=25):
 
 
 def _administrable_users(request, permission_code):
-    return AccountScope(request.user, permission_code).visible_accounts()
+    return AccountScope(request.user, permission_code).for_account_mutation(request.user)
 
 
 def _users_page_filters(request, queryset, authority):
@@ -6519,9 +6524,9 @@ def _users_without_roles_context(request, queryset, authority):
     ).select_related("default_tenant", "default_campus__tenant", "default_department")
     rows = _search_accounts(rows, request.GET.get("roles_q", "").strip())
     page = _get_page(request, rows.order_by("username", "pk"), page_param="roles_page")
-    allowed = set(_administrable_users(request, "user_roles.update").filter(
-        pk__in=[user.pk for user in page],
-    ).values_list("pk", flat=True))
+    assign_scope = AccountScope(request.user, ASSIGN_ROLES)
+    deactivate_scope = AccountScope(request.user, DEACTIVATE_ROLES)
+    allowed = {user.pk for user in page} if assign_scope.grants or deactivate_scope.grants else set()
     for user in page:
         user.administration_read_only = user.is_superuser and not request.user.is_superuser
         user.can_manage_roles = user.pk in allowed and not user.administration_read_only
@@ -6852,7 +6857,7 @@ def program_update_view(request, program_id: int):
 @permission_required("users.read")
 def user_list_view(request):
     authority = AccountScope(request.user, "users.read")
-    queryset = _users_page_filters(request, authority.visible_accounts(), authority)
+    queryset = _users_page_filters(request, discoverable_accounts(request.user, authority), authority)
     drawer_mode = request.GET.get("roles_drawer")
     if drawer_mode == "fragment":
         return render(request, "admin_portal/security/users_without_roles_results.html",
@@ -6873,15 +6878,24 @@ def user_list_view(request):
     active_users = list(queryset.filter(is_active=True).order_by("username"))
     scope = getattr(request, "scope", {})
     LoginAccessService.decorate_users(active_users + inactive_users, actor=request.user, tenant_id=scope.get("tenant_id"), campus_id=scope.get("campus_id"))
-    can_open_roles = bool(AccountScope(request.user, "user_roles.update").grants)
     users = active_users + inactive_users
     writable_ids = set()
     if PermissionService.has_permission(request.user, "users.update", scope.get("tenant_id"), scope.get("campus_id")):
         writable_ids = set(_administrable_users(request, "users.update").filter(
             pk__in=[user.pk for user in users],
         ).values_list("pk", flat=True))
+    password_ids = set(_administrable_users(request, CHANGE_PASSWORD).filter(
+        pk__in=[user.pk for user in users],
+    ).values_list("pk", flat=True)) if PermissionService.has_permission(
+        request.user, CHANGE_PASSWORD, scope.get("tenant_id"), scope.get("campus_id"),
+    ) else set()
+    local_read_ids = set(authority.visible_accounts().filter(
+        pk__in=[user.pk for user in users],
+    ).values_list("pk", flat=True))
     for user in users:
-        user.can_open_roles = can_open_roles
+        user.can_view_account_details = user.pk in local_read_ids
+        user.can_change_password = user.pk in password_ids
+        user.can_open_roles = True
         user.administration_read_only = not request.user.is_superuser and (user.is_superuser or user.has_super_admin_role)
         user.can_update_account = user.pk in writable_ids and not user.administration_read_only
     context = {
@@ -7013,7 +7027,7 @@ def login_lockout_unlock_view(request, lockout_id: int):
     audit_scope = AccountAuditScope()
     if target_id is not None:
         actor, target = lock_account_mutation(actor, target_id)
-        if not AccountScope(actor, "users.update").visible_accounts().filter(pk=target.pk).exists():
+        if not AccountScope(actor, "users.update").for_account_mutation(actor).filter(pk=target.pk).exists():
             raise PermissionDenied("You do not have permission to clear this lockout.")
         audit_scope = account_audit_scope(target)
     lockout_state = get_object_or_404(
@@ -7063,7 +7077,7 @@ def login_lockout_unlock_view(request, lockout_id: int):
 @permission_required("users.update")
 def faculty_deactivation_schedule_view(request):
     faculty_ids = _administrable_users(request, "users.update").filter(
-        pk__in=AdminScopeService.scoped_faculty_users(request),
+        Exists(effective_assignments().filter(user_id=OuterRef("pk"), role__code="FACULTY")),
     ).values("pk")
     faculty_queryset = with_protected_status(
         User.objects.filter(id__in=faculty_ids, is_active=True, is_superuser=False),
@@ -7241,7 +7255,7 @@ def user_update_view(request, user_id: int):
     if request.method == "POST":
         actor, user = lock_account_mutation(actor, user_id)
     authority = AccountScope(actor, "users.update")
-    if not authority.visible_accounts().filter(pk=user_id).exists():
+    if not authority.for_account_mutation(actor).filter(pk=user_id).exists():
         raise PermissionDenied("You do not have permission to edit this account.")
     read_only = not actor.is_superuser and is_protected_account(user)
     before_scope = account_audit_scope(user) if request.method == "POST" else None
@@ -7250,8 +7264,11 @@ def user_update_view(request, user_id: int):
     tenant_qs = authority.tenant_queryset(Tenant.objects.all()).order_by("name")
     campus_qs = Campus.objects.filter(tenant__in=tenant_qs)
     department_qs = authority.scoped_departments(Department.objects.filter(campus__in=campus_qs))
+    management = AccountScope(actor, MANAGE_ACROSS_CAMPUSES)
+    department_qs = department_qs | management.scoped_departments(Department.objects.filter(campus__in=campus_qs))
     writable_campuses = {
-        pk for pk, tenant_id in campus_qs.values_list("pk", "tenant_id") if authority.allows(tenant_id, pk, None)
+        pk for pk, tenant_id in campus_qs.values_list("pk", "tenant_id")
+        if authority.allows_account_scope(actor, (tenant_id, pk, None))
     }
     writable_campuses.update(department_qs.values_list("campus_id", flat=True))
     campus_qs = campus_qs.filter(pk__in=writable_campuses)
@@ -7268,7 +7285,7 @@ def user_update_view(request, user_id: int):
             field.disabled = True
     if request.method == "POST" and form.is_valid():
         if {"default_tenant", "default_campus", "default_department"}.intersection(form.changed_data):
-            if not authority.allows(*default_scope(form.instance)):
+            if not authority.allows_account_scope(actor, default_scope(form.instance, strict=True)):
                 raise PermissionDenied("You do not have permission to move this account to the selected scope.")
         after_scope = account_audit_scope(form.instance)
         user = form.save()
@@ -7368,7 +7385,7 @@ def user_privacy_consent_reset_view(request, user_id: int):
     user = get_object_or_404(_administrable_users(request, "users.update"), id=user_id, is_active=True)
     if request.method == "POST":
         actor, user = lock_account_mutation(request.user, user_id)
-        if not user.is_active or not AccountScope(actor, "users.update").visible_accounts().filter(pk=user_id).exists():
+        if not user.is_active or not AccountScope(actor, "users.update").for_account_mutation(actor).filter(pk=user_id).exists():
             raise PermissionDenied("You do not have permission to reset consent for this account.")
     else:
         require_account_mutation(request.user, user)
@@ -7428,9 +7445,9 @@ def user_privacy_consent_reset_view(request, user_id: int):
 
 
 @portal_required("ADMIN")
-@permission_required("users.update")
+@permission_required(CHANGE_PASSWORD)
 def user_change_password_view(request, user_id: int):
-    user = get_object_or_404(_administrable_users(request, "users.update"), id=user_id)
+    user = get_object_or_404(_administrable_users(request, CHANGE_PASSWORD), id=user_id)
     require_account_mutation(request.user, user)
     form = UserChangePasswordForm(request.POST or None, user=user)
     _style_form(form)
@@ -7440,7 +7457,7 @@ def user_change_password_view(request, user_id: int):
         raw_password = form.cleaned_data["new_password1"]
         with transaction.atomic():
             actor, user = lock_account_mutation(request.user, user_id)
-            if not AccountScope(actor, "users.update").visible_accounts().filter(pk=user_id).exists():
+            if not AccountScope(actor, CHANGE_PASSWORD).for_account_mutation(actor).filter(pk=user_id).exists():
                 raise PermissionDenied("You do not have permission to change this account's password.")
             audit_scope = account_audit_scope(user)
             before_requires_change = user.must_change_password
@@ -7523,10 +7540,10 @@ def user_change_password_view(request, user_id: int):
 
 @portal_required("ADMIN")
 def user_roles_view(request, user_id: int):
-    authority = AccountScope(request.user, "user_roles.update")
-    if not authority.grants:
-        raise PermissionDenied("You do not have permission to manage roles.")
-    user = get_object_or_404(role_target_accounts(request.user, authority), id=user_id)
+    authority = AccountScope(request.user, ASSIGN_ROLES)
+    deactivation = AccountScope(request.user, DEACTIVATE_ROLES)
+    targets = role_target_accounts(request.user, authority) | deactivation.visible_accounts()
+    user = get_object_or_404(targets, id=user_id)
     read_only = not request.user.is_superuser and is_protected_account(user)
     action = request.POST.get("action", "assign")
 
@@ -7537,6 +7554,8 @@ def user_roles_view(request, user_id: int):
                 changed = ScopedUserRoleAssignmentService.set_active(
                     actor=request.user, user_id=user.pk, assignment_id=_safe_int(request.POST.get("assignment_id")),
                     active=action == "activate", request=request,
+                    replacement_id=_safe_int(request.POST.get("replacement_default"))
+                    if request.POST.get("confirm_default") == "yes" else None,
                 )
             except ValidationError as exc:
                 messages.error(request, " ".join(exc.messages))
@@ -7544,13 +7563,15 @@ def user_roles_view(request, user_id: int):
                 if changed:
                     messages.success(request, "Role assignment activated." if action == "activate" else "Role assignment deactivated.")
             return _redirect_back_or_default(request, "admin_portal:user_roles", user_id=user.id)
+        if action == "assign" and (not authority.grants or (request.user.pk == user.pk and not request.user.is_superuser)):
+            raise PermissionDenied("You do not have permission to assign this role.")
         if action != "assign":
             return HttpResponse("Unknown role assignment action.", status=400)
         if request.POST.get("role") and Role.objects.filter(pk=_safe_int(request.POST["role"]), code=SUPER_ADMIN).exists():
             require_role_mutation(request.user, SUPER_ADMIN)
 
     form = None
-    if not read_only:
+    if not read_only and authority.grants and (request.user.pk != user.pk or request.user.is_superuser):
         tenant_qs = authority.tenant_queryset(Tenant.objects.all()).order_by("name")
         campus_qs = Campus.objects.filter(tenant__in=tenant_qs)
         department_qs = Department.objects.filter(campus__in=campus_qs, is_active=True)
@@ -7572,7 +7593,7 @@ def user_roles_view(request, user_id: int):
         )
         _style_form(form)
 
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and form is not None and form.is_valid():
         try:
             ScopedUserRoleAssignmentService.assign(
                 actor=request.user, user=user, role=form.cleaned_data["role"],
@@ -7590,18 +7611,26 @@ def user_roles_view(request, user_id: int):
     target_scope = default_scope(user)
     scopes = list(effective_scopes(user))
     default_coverage_count = sum(covers_default_scope(scope, target_scope) for scope in scopes)
-    for assignment in visible_assignments(request.user, user, authority=authority):
+    assignments = visible_assignments(request.user, user, authority=authority) | visible_assignments(
+        request.user, user, authority=deactivation,
+    )
+    for assignment in assignments:
         assignment.read_only_reason = ""
         if read_only:
             assignment.read_only_reason = "Protected administrator account."
         elif not request.user.is_superuser and assignment.role.code == SUPER_ADMIN:
             assignment.read_only_reason = "Reserved administrator role."
-        elif not authority.allows(*assignment_scope(assignment)):
+        elif not (deactivation if assignment.is_active else authority).allows(*assignment_scope(assignment)):
             assignment.read_only_reason = "Assignment is outside your role update scope."
         elif not user.is_superuser and assignment.is_active and assignment.role.is_active and (
             len(scopes) > 1 and default_coverage_count <= covers_default_scope(assignment_scope(assignment), target_scope)
         ):
-            assignment.read_only_reason = "Another active assignment must cover the account's default scope."
+            if request.user.is_superuser:
+                assignment.replacement_defaults = list(replacement_default_assignments(user, excluding=assignment.pk))
+            if not getattr(assignment, "replacement_defaults", None):
+                assignment.read_only_reason = "Another active assignment must cover the account's default scope."
+        elif not assignment.is_active and request.user.pk == user.pk and not request.user.is_superuser:
+            assignment.read_only_reason = "You cannot reactivate your own role."
         elif not assignment.is_active and (
             not assignment.role.is_active or any(
                 item is not None and not item.is_active for item in (assignment.tenant or (assignment.campus.tenant if assignment.campus_id else None),
@@ -7616,7 +7645,7 @@ def user_roles_view(request, user_id: int):
         (active_assignments if assignment.is_active else inactive_assignments).append(assignment)
 
     context = {
-        "target_user": user, "form": form, "active_assignments": active_assignments,
+        "target_user": user, "form": form, "active_assignments": active_assignments, "read_only": read_only,
         "inactive_assignments": inactive_assignments,
     }
     context.update(_scope_context(request))
@@ -8140,6 +8169,18 @@ def role_permissions_view(request, role_id: int):
         }
 
     def _permission_label(permission):
+        account_labels = {
+            "users.read": "View Users",
+            SEARCH_ACROSS_CAMPUSES: "Search Users Across Campuses",
+            "users.update": "Edit User",
+            CHANGE_PASSWORD: "Change User Password",
+            "users.login_access.update": "Manage User Login",
+            ASSIGN_ROLES: "Assign User Roles",
+            DEACTIVATE_ROLES: "Deactivate User Roles",
+            MANAGE_ACROSS_CAMPUSES: "Manage Accounts Across Campuses",
+        }
+        if permission.code in account_labels:
+            return account_labels[permission.code]
         action_labels = {
             "access": "Access",
             "approve": "Approve",
@@ -8182,7 +8223,10 @@ def role_permissions_view(request, role_id: int):
             "grading_periods.lock": "Allows closing or locking grading periods.",
             "grading_periods.reopen": "Allows reopening locked grading periods.",
             "template_hotfixes.review": "Allows reviewing grading template hotfix requests.",
-            "user_roles.update": "Allows assigning or deactivating scoped roles on user accounts.",
+            ASSIGN_ROLES: "Assigns or reactivates roles at an authorized assignment scope.",
+            DEACTIVATE_ROLES: "Deactivates roles at an authorized assignment scope and retains history.",
+            SEARCH_ACROSS_CAMPUSES: "Extends View Users to other campuses in the authorized tenant.",
+            MANAGE_ACROSS_CAMPUSES: "Extends an existing account action only where this permission covers the target defaults.",
         }
         if permission.code in specific:
             return specific[permission.code]

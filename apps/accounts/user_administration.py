@@ -13,6 +13,11 @@ from apps.rbac.models import Permission, RolePermission, UserPermission, UserRol
 from apps.tenants.models import Tenant
 
 SUPER_ADMIN = "SUPER_ADMIN"
+SEARCH_ACROSS_CAMPUSES = "users.search_across_campuses"
+MANAGE_ACROSS_CAMPUSES = "users.manage_across_campuses"
+CHANGE_PASSWORD = "users.password.update"
+ASSIGN_ROLES = "user_roles.update"
+DEACTIVATE_ROLES = "user_roles.deactivate"
 
 
 def effective_assignments():
@@ -113,9 +118,12 @@ class AccountScope:
 
             self.departments = {root: ScopeService.expand_department_ids([root]) for root in roots}
 
+    def is_denied(self, tenant_id, campus_id):
+        return any(_overlaps_scope(deny, (tenant_id, campus_id)) for deny in self.denies)
+
     def allows(self, tenant_id, campus_id, department_id):
         target = (tenant_id, campus_id, department_id)
-        if any(_overlaps_scope(deny, target[:2]) for deny in self.denies):
+        if self.is_denied(tenant_id, campus_id):
             return False
         return any(
             _covers_scope(grant[:2], target[:2])
@@ -176,17 +184,27 @@ class AccountScope:
             rows.filter(rows_in_tenant), tenant_field="actual_tenant", campus_field="campus_id",
         )
 
-    def visible_accounts(self, queryset=None):
+    def visible_accounts(self, queryset=None, *, expand_campuses=False):
         if queryset is None:
             queryset = get_user_model().objects.all()
         if self.superuser and not self.denies:
             return queryset if self.grants else queryset.none()
         queryset = queryset.alias(account_tenant=Coalesce("default_tenant_id", "default_campus__tenant_id"))
-        scoped_defaults = self._scoped_rows(
-            queryset, tenant_field="account_tenant", campus_field="default_campus_id",
-            department_field="default_department_id",
-        )
-        if self.superuser:
+        fields = dict(tenant_field="account_tenant", campus_field="default_campus_id",
+                      department_field="default_department_id")
+        def defaults(authority, rows):
+            if not expand_campuses:
+                return authority._scoped_rows(rows, **fields)
+            tenants = {tenant for tenant, campus, department in authority.grants if department is None and not any(
+                _covers_scope(deny, (tenant, campus)) for deny in authority.denies
+            )}
+            if None not in tenants:
+                rows = rows.filter(account_tenant__in=tenants)
+            return authority._exclude_denied_scopes(rows, tenant_field=fields["tenant_field"],
+                                                     campus_field=fields["campus_field"])
+
+        scoped_defaults = defaults(self, queryset)
+        if self.superuser and not expand_campuses:
             return scoped_defaults
         # An account without defaults is visible only through an effective,
         # explicitly anchored assignment. A global or historical row is insufficient.
@@ -205,7 +223,32 @@ class AccountScope:
             Q(default_department__isnull=True)
             | Q(default_department__campus_id=F("default_campus_id"), default_department__tenant_id=F("account_tenant")),
         )
-        return scoped_defaults | role_only
+        return scoped_defaults if expand_campuses else scoped_defaults | role_only
+
+    def expanded_default_accounts(self, boundary, queryset=None, *, exact_boundary=False):
+        rows = self.visible_accounts(queryset, expand_campuses=True)
+        if exact_boundary:
+            return boundary._scoped_rows(rows, tenant_field="account_tenant", campus_field="default_campus_id",
+                                         department_field="default_department_id")
+        return boundary.visible_accounts(rows, expand_campuses=True)
+
+    def for_account_mutation(self, actor, queryset=None):
+        return self.visible_accounts(queryset) | self.expanded_default_accounts(
+            AccountScope(actor, MANAGE_ACROSS_CAMPUSES), queryset, exact_boundary=True,
+        )
+
+    def allows_account_scope(self, actor, scope):
+        if self.allows(*scope):
+            return True
+        tenant_id = scope[0]
+        return (
+            tenant_id is not None
+            and any(tenant in (None, tenant_id) and department is None and not any(
+                _covers_scope(deny, (tenant, campus)) for deny in self.denies
+            ) for tenant, campus, department in self.grants)
+            and not self.is_denied(*scope[:2])
+            and AccountScope(actor, MANAGE_ACROSS_CAMPUSES).allows(*scope)
+        )
 
 
 def consistent_assignment_scopes(queryset):
@@ -223,8 +266,15 @@ def assignment_scope(assignment):
     )
 
 
+def discoverable_accounts(actor, authority=None):
+    authority = authority or AccountScope(actor, "users.read")
+    return authority.visible_accounts() | authority.expanded_default_accounts(
+        AccountScope(actor, SEARCH_ACROSS_CAMPUSES),
+    )
+
+
 def role_target_accounts(actor, authority):
-    return authority.visible_accounts() | AccountScope(actor, "users.read").visible_accounts()
+    return authority.visible_accounts() | discoverable_accounts(actor)
 
 
 def visible_assignments(actor, target, *, authority):
@@ -232,6 +282,14 @@ def visible_assignments(actor, target, *, authority):
         "-assigned_at", "-pk",
     )
     return authority.assignment_history(assignments) | AccountScope(actor, "users.read").assignment_history(assignments)
+
+
+def replacement_default_assignments(user, *, excluding):
+    return consistent_assignment_scopes(effective_assignments().filter(
+        user=user, campus__is_active=True, campus__tenant__is_active=True,
+    ).exclude(pk=excluding)).filter(
+        Q(department__isnull=True) | Q(department__is_active=True),
+    ).select_related("role", "tenant", "campus__tenant", "department")
 
 
 def effective_scopes(user, *, excluding=None):

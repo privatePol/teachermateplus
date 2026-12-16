@@ -730,9 +730,37 @@ class UserRolePermissionSeparationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Current Assignments")
 
-    def test_user_roles_page_rejects_roles_update_without_user_roles_update(self):
+    def test_user_roles_page_is_read_only_without_assignment_permissions(self):
         RolePermission.objects.create(role=self.actor_role, permission=self.roles_update)
+        active = UserRole.objects.create(
+            user=self.target, role=self.assignable_role, tenant=self.tenant, campus=self.campus,
+        )
+        inactive = UserRole.objects.create(
+            user=self.target, role=self.actor_role, tenant=self.tenant, campus=self.campus, is_active=False,
+        )
+        url = reverse("admin_portal:user_roles", args=[self.target.pk])
 
-        response = self.client.get(reverse("admin_portal:user_roles", args=[self.target.id]))
+        response = self.client.get(url)
+        self.assertContains(response, "Current Assignments")
+        self.assertContains(response, self.assignable_role.code)
+        self.assertIsNone(response.context["form"])
+        for control in ("assign", "activate", "deactivate"):
+            self.assertNotContains(response, f'name="action" value="{control}"')
 
-        self.assertEqual(response.status_code, 403)
+        for payload in (
+            {"action": "assign", "role": self.actor_role.pk, "tenant": self.tenant.pk, "campus": self.campus.pk},
+            {"action": "activate", "assignment_id": inactive.pk},
+            {"action": "deactivate", "assignment_id": active.pk},
+        ):
+            with self.subTest(action=payload["action"]):
+                self.assertEqual(self.client.post(url, payload).status_code, 403)
+        active.refresh_from_db()
+        inactive.refresh_from_db()
+        self.assertTrue(active.is_active)
+        self.assertFalse(inactive.is_active)
+        self.assertEqual(self.target.user_roles.count(), 2)
+
+        other_campus = Campus.objects.create(tenant=self.tenant, code="OTHER-USER-ROLE", name="Other campus")
+        self.target.default_campus = other_campus
+        self.target.save(update_fields=["default_campus"])
+        self.assertEqual(self.client.get(url).status_code, 404)

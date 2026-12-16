@@ -3,16 +3,17 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth.models import Permission as DjangoPermission
+from django.contrib.sessions.models import Session
 from django.core import mail
 from django.db import connection, transaction
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.faculty_provisioning import FacultyInvitationService
 from apps.accounts.login_control import LoginAccessService
-from apps.accounts.models import FacultyInvitation, PortalLoginLockoutState, User, UserDeactivationSchedule
+from apps.accounts.models import ActivePortalSession, FacultyInvitation, PortalLoginLockoutState, User, UserDeactivationSchedule
 from apps.accounts.services import UserDeactivationService
 from apps.auditlog.models import AuditLog
 from apps.core.services.audit import AuditService
@@ -28,7 +29,7 @@ from apps.tenants.models import Campus, Department, Tenant
 class UserAdministrationTests(TestCase):
     permission_codes = (
         "admin_portal.access", "users.read", "users.create", "users.update",
-        "user_roles.update", "roles.read", "roles.create", "roles.update",
+        "user_roles.update", "user_roles.deactivate", "users.password.update", "roles.read", "roles.create", "roles.update",
         "inactive_records.delete", "faculty_users.resend_invitation", "users.login_access.update", "audit_logs.read",
     )
 
@@ -88,10 +89,11 @@ class UserAdministrationTests(TestCase):
         })
 
     def deny_role_management(self, *, campus=None):
-        UserPermission.objects.create(
-            user=self.operator, permission=self.perms["user_roles.update"],
-            tenant=self.tenant, campus=campus, grant_type=UserPermission.GrantType.DENY,
-        )
+        for code in ("user_roles.update", "user_roles.deactivate"):
+            UserPermission.objects.create(
+                user=self.operator, permission=self.perms[code],
+                tenant=self.tenant, campus=campus, grant_type=UserPermission.GrantType.DENY,
+            )
 
     def test_roles_display_across_campuses_in_same_tenant_with_read_only_controls(self):
         self.role(self.target, self.local_role, department=self.dept)
@@ -1014,3 +1016,185 @@ class UserAdministrationTests(TestCase):
         self.assertIs(event.metadata_json["global_account_audit_only"], True)
         self.assertEqual(event.after_json["effective_scope"]["tenant_id"], self.tenant.pk)
         self.assertEqual(self.client.get(reverse("admin_portal:audit_log_detail", args=[event.pk])).status_code, 404)
+
+    def test_cross_campus_discovery_and_role_mutation_do_not_grant_account_ownership(self):
+        from apps.accounts.user_administration import SEARCH_ACROSS_CAMPUSES
+
+        permission = Permission.objects.get(code=SEARCH_ACROSS_CAMPUSES)
+        RolePermission.objects.create(role=self.operator_role, permission=permission)
+        UserRole.objects.filter(user=self.operator).update(campus=self.cubao)
+        self.operator.default_campus = self.cubao
+        self.operator.save(update_fields=["default_campus"])
+        fairview_role = self.role(self.target, self.local_role, department=self.dept)
+        outside = self.account("ua-other-picasso", default_tenant=self.other_tenant, default_campus=self.external)
+        list_url = reverse("admin_portal:user_list")
+        self.assertContains(self.client.get(list_url, {"q": self.target.username}), f"<td>{self.target.username}</td>")
+        self.assertNotContains(self.client.get(list_url, {"q": outside.username}), f"<td>{outside.username}</td>")
+        self.assertEqual(self.client.get(self.user_url("user_roles", outside)).status_code, 404)
+        role_url = self.user_url("user_roles")
+        self.assertContains(self.client.get(role_url), self.local_role.code)
+        self.assertEqual(self.client.post(role_url, {
+            "role": self.remote_role.pk, "tenant": self.tenant.pk, "campus": self.cubao.pk,
+        }).status_code, 302)
+        cubao_role = self.target.user_roles.get(campus=self.cubao)
+        self.assertContains(self.client.get(role_url), self.remote_role.code)
+        for route in ("user_update", "user_change_password"):
+            self.assertNotContains(self.client.get(list_url), self.user_url(route))
+            self.assertEqual(self.client.get(self.user_url(route)).status_code, 404)
+            self.assertEqual(self.client.post(self.user_url(route), {"email": "forged@ncba.edu.ph"}).status_code, 404)
+        self.assertEqual(self.client.post(self.user_url("user_login_control"), {
+            "operation": "disable", "version": 0, "confirmed": "yes",
+        }).status_code, 403)
+        self.assertEqual(self.role_action(fairview_role, "deactivate").status_code, 403)
+        self.assertEqual(self.role_action(cubao_role, "deactivate").status_code, 302)
+        RolePermission.objects.filter(role=self.operator_role, permission=self.perms["user_roles.deactivate"]).delete()
+        self.assertEqual(self.role_action(cubao_role, "activate").status_code, 302)
+        self.assertEqual(self.role_action(cubao_role, "deactivate").status_code, 403)
+        UserPermission.objects.create(
+            user=self.operator, permission=permission, tenant=self.tenant, campus=self.fairview,
+            grant_type=UserPermission.GrantType.DENY,
+        )
+        self.assertNotContains(self.client.get(list_url), self.target.username)
+        self.assertEqual(self.client.get(role_url).status_code, 404)
+
+    def test_explicit_cross_campus_management_still_requires_the_action_permission(self):
+        from apps.accounts.user_administration import MANAGE_ACROSS_CAMPUSES
+
+        target = self.account("ua-remote-owner", default_campus=self.cubao)
+        self.role(target, self.remote_role, campus=self.cubao)
+        manager = Role.objects.create(code="UA_CROSS_MANAGER", name="Scoped management")
+        RolePermission.objects.create(role=manager, permission=Permission.objects.get(code=MANAGE_ACROSS_CAMPUSES))
+        self.role(self.operator, manager, campus=self.cubao)
+        password_url = self.user_url("user_change_password", target)
+        self.assertEqual(self.client.get(password_url).status_code, 200)
+        self.assertEqual(self.client.post(self.user_url("user_login_control", target), {
+            "operation": "disable", "version": 0, "confirmed": "yes",
+        }).status_code, 302)
+        target.refresh_from_db()
+        self.assertTrue(target.login_disabled)
+        UserPermission.objects.create(
+            user=self.operator, permission=self.perms["users.password.update"], tenant=self.tenant,
+            campus=self.cubao, grant_type=UserPermission.GrantType.DENY,
+        )
+        self.assertEqual(self.client.get(password_url).status_code, 404)
+        RolePermission.objects.filter(role=self.operator_role, permission=self.perms["users.update"]).delete()
+        self.assertEqual(self.client.get(self.user_url("user_update", target)).status_code, 403)
+
+    def test_superuser_replaces_defaults_and_deactivates_in_one_audited_operation(self):
+        local = self.role(self.target, self.local_role, department=self.dept)
+        replacement = self.role(self.target, self.remote_role, campus=self.cubao)
+        url = self.user_url("user_roles")
+        payload = {"action": "deactivate", "assignment_id": local.pk, "replacement_default": replacement.pk}
+        self.client.force_login(self.root)
+        self.assertContains(self.client.get(url), "Replacement default scope")
+        self.assertEqual(self.client.post(url, payload).status_code, 302)
+        local.refresh_from_db()
+        self.assertTrue(local.is_active)
+        self.assertEqual(self.client.post(url, {**payload, "confirm_default": "yes"}).status_code, 302)
+        self.target.refresh_from_db()
+        local.refresh_from_db()
+        self.assertFalse(local.is_active)
+        self.assertEqual(self.target.default_campus, self.cubao)
+        self.assertIsNone(self.target.default_department)
+        self.assertTrue(AuditLog.objects.filter(entity_type="UserRole", entity_id=local.pk, campus=self.fairview).exists())
+        event = AuditLog.objects.get(entity_type="User", entity_id=self.target.pk, action="UPDATE")
+        self.assertEqual(event.before_json["effective_scope"]["campus_id"], self.fairview.pk)
+        self.assertEqual(event.after_json["effective_scope"]["campus_id"], self.cubao.pk)
+
+
+    def test_login_control_denies_sibling_department_and_preserves_account_and_sessions(self):
+        UserRole.objects.filter(user=self.operator, role=self.operator_role).update(department=self.dept)
+        self.role(self.target, self.local_role, department=self.dept)
+        self.role(self.target, self.remote_role, department=self.sibling)
+        self.assertFalse(LoginAccessService.can_manage(
+            actor=self.operator, target=self.target, tenant_id=self.tenant.pk, campus_id=self.fairview.pk,
+        ))
+
+        target_client = Client()
+        target_client.force_login(self.target)
+        session_key = target_client.session.session_key
+        ActivePortalSession.objects.get_or_create(user=self.target, session_key=session_key)
+        for disabled in (False, True):
+            with self.subTest(disabled=disabled):
+                User.objects.filter(pk=self.target.pk).update(login_disabled=disabled)
+                users_page = self.client.get(reverse("admin_portal:user_list"))
+                row = next(user for user in users_page.context["active_users"] if user.pk == self.target.pk)
+                self.assertFalse(row.can_control_login)
+                response = self.client.post(self.user_url("user_login_control"), {
+                    "operation": "enable" if disabled else "disable", "version": 0, "confirmed": "yes",
+                })
+                self.assertEqual(response.status_code, 403)
+                self.target.refresh_from_db()
+                self.assertEqual((self.target.login_disabled, self.target.login_access_version), (disabled, 0))
+                self.assertTrue(Session.objects.filter(session_key=session_key).exists())
+                self.assertTrue(ActivePortalSession.objects.filter(user=self.target, session_key=session_key).exists())
+                self.assertFalse(AuditLog.objects.filter(
+                    action__in=("ENABLE_LOGIN", "DISABLE_LOGIN"), entity_type="User", entity_id=self.target.pk,
+                ).exists())
+
+
+    def test_login_control_requires_campus_authority_for_broad_assignments(self):
+        UserRole.objects.filter(user=self.operator, role=self.operator_role).update(department=self.dept)
+        local = self.role(self.target, self.local_role, department=self.dept)
+        scope = {"tenant_id": self.tenant.pk, "campus_id": self.fairview.pk}
+
+        def can_manage():
+            return LoginAccessService.can_manage(actor=self.operator, target=self.target, **scope)
+
+        self.assertTrue(can_manage())
+        broad = self.role(self.target, self.remote_role, tenant=None)
+        self.assertFalse(can_manage())
+        broad.is_active = False
+        broad.save(update_fields=["is_active"])
+        self.assertTrue(can_manage())
+        local.role.is_active = False
+        local.role.save(update_fields=["is_active"])
+        self.assertTrue(can_manage())
+
+    def test_login_control_campus_admin_and_superuser_can_manage_both_departments(self):
+        self.role(self.target, self.local_role, department=self.dept)
+        self.role(self.target, self.remote_role, department=self.sibling)
+        url = self.user_url("user_login_control")
+        for actor in (self.operator, self.root):
+            self.client.force_login(actor)
+            for disabled in (True, False):
+                with self.subTest(actor=actor.username, disabled=disabled):
+                    page = self.client.get(reverse("admin_portal:user_list"))
+                    row = next(user for user in page.context["active_users"] if user.pk == self.target.pk)
+                    self.assertTrue(row.can_control_login)
+                    version = self.target.login_access_version
+                    audit_action = "DISABLE_LOGIN" if disabled else "ENABLE_LOGIN"
+                    self.assertEqual(self.client.post(url, {
+                        "operation": "disable" if disabled else "enable", "version": version, "confirmed": "yes",
+                    }).status_code, 302)
+                    self.target.refresh_from_db()
+                    self.assertEqual(self.target.login_disabled, disabled)
+                    self.assertEqual(self.target.login_access_version, version + 1)
+                    self.assertTrue(AuditLog.objects.filter(
+                        action=audit_action, actor_user=actor, entity_type="User", entity_id=self.target.pk,
+                    ).exists())
+
+    def test_login_control_direct_deny_covers_affected_department_outside_selected_campus(self):
+        remote_department = Department.objects.create(
+            tenant=self.tenant, campus=self.cubao, code="UA-REM", name="Remote department",
+        )
+        self.role(self.target, self.local_role, department=self.dept)
+        self.role(self.target, self.remote_role, campus=self.cubao, department=remote_department)
+        self.role(self.operator, self.operator_role, campus=self.cubao)
+        scope = {"tenant_id": self.tenant.pk, "campus_id": self.fairview.pk}
+        self.assertTrue(LoginAccessService.can_manage(actor=self.operator, target=self.target, **scope))
+        deny = UserPermission.objects.create(
+            user=self.operator, permission=self.perms[LoginAccessService.PERMISSION], tenant=self.tenant,
+            campus=self.cubao, grant_type=UserPermission.GrantType.DENY,
+        )
+        self.assertFalse(LoginAccessService.can_manage(actor=self.operator, target=self.target, **scope))
+        self.assertEqual(self.client.post(self.user_url("user_login_control"), {
+            "operation": "disable", "version": 0, "confirmed": "yes",
+        }).status_code, 403)
+        self.target.refresh_from_db()
+        self.assertEqual((self.target.login_disabled, self.target.login_access_version), (False, 0))
+        self.assertFalse(AuditLog.objects.filter(
+            action="DISABLE_LOGIN", entity_type="User", entity_id=self.target.pk,
+        ).exists())
+        deny.delete()
+        self.assertTrue(LoginAccessService.can_manage(actor=self.operator, target=self.target, **scope))

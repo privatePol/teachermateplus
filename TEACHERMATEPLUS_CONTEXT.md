@@ -1,3 +1,14 @@
+## Department scope for manual login control (2026-12-16)
+
+- Manual login changes impact the whole account. Resolve effective roles and active teaching loads at their actual tenant, campus, and department. A role with a blank department requires authority over its broader scope.
+- Account ownership still uses the default scope. Existing login authority and cross-campus management must cover each affected scope when applicable. The Users page and locked write share this rule. Direct DENYs cover any department within the denied tenant or campus because direct grants are stored at tenant and campus scope.
+
+## Configurable User Administration privileges (2026-12-16)
+
+- Users use `users.read` with `users.search_across_campuses` for tenant-bound discovery. Account writes default to the account's owning scope. Cross-campus writes require the underlying action plus `users.manage_across_campuses` at the target defaults.
+- `user_roles.update` assigns or reactivates at the assignment scope. `user_roles.deactivate` separately authorizes deactivation. `users.password.update` controls password changes and `users.login_access.update` still controls manual login state.
+- A Django superuser can explicitly choose a remaining campus assignment as the replacement default. Account defaults and assignment status change in a single transaction with separate audit events.
+
 ## Audit visibility parity (2026-12-15)
 
 - Admin Portal, Django admin, and the audit portion of tenant SQLite exports use AuditService.visible_to. Django model permissions still apply in Django admin. Audit records require the corresponding TMP audit scope and respect direct DENY. Ambiguous events require global audit authority, and genuine unscoped events keep their existing visibility for authorized readers.

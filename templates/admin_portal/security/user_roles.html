@@ -10,7 +10,7 @@
   </h2>
   <a class="btn btn-sm btn-outline-secondary" href="{% url 'admin_portal:user_list' %}">Back to Users</a>
 </div>
-{% if not form %}
+{% if read_only %}
 <div class="alert alert-secondary">Read only. This is a protected administrator account.</div>
 {% endif %}
 <div class="row g-3">
@@ -62,6 +62,16 @@
                   {% csrf_token %}
                   <input type="hidden" name="action" value="deactivate">
                   <input type="hidden" name="assignment_id" value="{{ a.id }}">
+                  {% if a.replacement_defaults %}
+                  <label for="replacement-{{ a.id }}">Replacement default scope</label>
+                  <select required name="replacement_default" id="replacement-{{ a.id }}" class="form-select form-select-sm">
+                    <option value="">Select a remaining assignment</option>
+                    {% for option in a.replacement_defaults %}
+                    <option value="{{ option.id }}">{{ option.campus.tenant.code }} / {{ option.campus.code }} / {{ option.department.code|default:"All departments" }} ({{ option.role.code }})</option>
+                    {% endfor %}
+                  </select>
+                  <label><input required type="checkbox" name="confirm_default" value="yes"> Update defaults and deactivate this role</label>
+                  {% endif %}
                   <button class="btn btn-sm btn-outline-danger">Deactivate</button>
                 </form>
                 {% endif %}

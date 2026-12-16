@@ -233,7 +233,10 @@ class Section(TimeStampedModel, ActivatableModel):
 
 
 class CourseOffering(LoginObligationModel, TimeStampedModel, ActivatableModel):
-    login_obligation_fields = frozenset({"is_active", "status", "term", "term_id", "campus", "campus_id", "tenant", "tenant_id"})
+    login_obligation_fields = frozenset({
+        "is_active", "status", "term", "term_id", "campus", "campus_id",
+        "tenant", "tenant_id", "department", "department_id",
+    })
     class Status(models.TextChoices):
         OPEN = "OPEN", "Open"
         CLOSED = "CLOSED", "Closed"

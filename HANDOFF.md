@@ -1,3 +1,19 @@
+## 2026-12-16 - Department scope remediation for login control
+
+- Candidate D:/teachermateplus-user-admin, feat/user-administration-privileges at a196e43469ca9aedbf0f747f1566f3bb4973c092. Existing privileges changes remain unstaged. Original DEB branch, HEAD, and Git status matched preflight.
+- Manual login authority now checks exact default, effective role, and active teaching scopes for enable and disable. Broad scopes require broad authority. The Users page and the write after locking both accounts use the same policy. Scope edits on roles, direct grants and offerings participate in the existing login lock protocol.
+- Changed accounts/login_control.py and user_administration.py, academics/models.py, rbac/models.py, accounts/tests_login_control.py, Admin Portal tests_user_administration.py and tests_users.py, the Admin guide, change log, context, and this handoff.
+- The pre-fix sibling-department probe returned allowed. The corrected probe denies both operations and preserves the flag, revocation version, session and audit state. The read-only role page returns 200, mutations return 403, and an undiscoverable target returns 404. All 138 focused disposable SQLite tests passed. Django system check, migration drift, read-only plan and both Git whitespace checks passed.
+- Migration rbac.0038_seed_user_administration_privileges was preserved. No new migration or operational migration application. Next step is independent review of the remediation and deployment-gated MariaDB validation. No staging, commit, push, deployment, restart or destructive Git operation.
+
+## 2026-12-16 - Configurable User Administration privileges
+
+- Worktree D:/teachermateplus-user-admin on feat/user-administration-privileges at baseline a196e43469ca9aedbf0f747f1566f3bb4973c092. The original DEB worktree stayed at 114dd89e4ab618a7ef955a8f05d95d60fbf0749d with the same Git status.
+- Users discovery extends to other campuses in the authorized tenant. Account actions use default ownership and the explicit cross-campus management boundary. Role assignment and deactivation are independent. A Django superuser can confirm replacement defaults from a remaining campus assignment. Both changes are atomic and audited.
+- Changed accounts authorization, provisioning, login control and scheduled-deactivation services; Admin Portal Users and Role Permissions views, templates and tests; RBAC critical-permission configuration and 0038 seed; bootstrap role defaults; guide, change log, context and handoff.
+- Focused SQLite validation finished with 149 of 150 passing and the previously reproduced Departmental Exams permission catalogue assertion. An earlier wider login slice included the known file-backed SQLite assignment transfer timeout. The final run used directly affected login test classes. System check, Git whitespace, migration drift and read-only migration plan passed. A disposable bootstrap check confirmed the new built-in grants.
+- Migration 0038 seeds permissions and bindings without changing schema. It preserves customized existing records and copies applicable legacy direct DENYs to the split permissions. Next step is independent review, then staging acceptance and MariaDB runtime validation before promotion. No operational migration, staging, commit, push or deployment.
+
 ## 2026-12-15 - Audit visibility parity
 
 - Candidate D:/teachermateplus-user-admin remains on feat/user-administration-rbac at cb9ba4fbb46b53e1eae900f1e1c723e8319fa33c with an empty index. Original D:/teachermateplus branch, HEAD, status and content fingerprints match preflight.

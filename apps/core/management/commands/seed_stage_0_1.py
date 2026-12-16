@@ -32,7 +32,11 @@ class Command(BaseCommand):
         ("users.create", "users", "create"),
         ("users.update", "users", "update"),
         ("users.login_access.update", "users", "login_access.update"),
+        ("users.password.update", "users", "password.update"),
+        ("users.search_across_campuses", "users", "search_across_campuses"),
+        ("users.manage_across_campuses", "users", "manage_across_campuses"),
         ("user_roles.update", "user_roles", "update"),
+        ("user_roles.deactivate", "user_roles", "deactivate"),
         ("roles.read", "roles", "read"),
         ("roles.create", "roles", "create"),
         ("roles.update", "roles", "update"),
@@ -306,12 +310,15 @@ class Command(BaseCommand):
         )
 
         role_map = {}
+        new_role_codes = set()
         for code, name in self.roles:
-            role, _ = Role.objects.get_or_create(
+            role, created = Role.objects.get_or_create(
                 code=code,
                 defaults={"name": name, "description": name, "is_system": True, "is_active": True},
             )
             role_map[code] = role
+            if created:
+                new_role_codes.add(code)
 
         perm_map = {}
         for code, module, action in self.permissions:
@@ -332,6 +339,14 @@ class Command(BaseCommand):
         RolePermission.objects.get_or_create(
             role=role_map["CAMPUS_ADMIN"], permission=perm_map["users.login_access.update"],
         )
+
+        for role_code, permission_codes in {
+            "CAMPUS_ADMIN": ("users.search_across_campuses",),
+            "TENANT_ADMIN": ("users.search_across_campuses", "users.manage_across_campuses"),
+        }.items():
+            if role_code in new_role_codes:
+                for code in permission_codes:
+                    RolePermission.objects.get_or_create(role=role_map[role_code], permission=perm_map[code])
 
         group_specs = [
             ("ADMIN", "DASHBOARD", "Dashboard", 10),

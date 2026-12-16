@@ -30,6 +30,11 @@ CRITICAL_PERMISSION_CODES = {
     "template_hotfixes.create",
     "template_hotfixes.review",
     "user_roles.update",
+    "user_roles.deactivate",
+    "users.login_access.update",
+    "users.manage_across_campuses",
+    "users.password.update",
+    "users.search_across_campuses",
     "users.update",
 }
 

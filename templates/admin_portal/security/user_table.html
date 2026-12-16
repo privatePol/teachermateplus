@@ -27,11 +27,12 @@
           <td>{{ row.default_department.code|default:"-" }}</td>
           <td>{% if row.is_staff %}<span class="badge text-bg-primary">Staff</span>{% else %}<span class="badge text-bg-light text-dark">Non-staff</span>{% endif %}</td>
           <td>{% if row.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-warning text-dark">Inactive</span>{% endif %}
-            <div class="small mt-1">Login {% if row.login_disabled %}<span class="text-danger">disabled</span>{% else %}enabled{% endif %}</div>
+            {% if row.can_view_account_details or row.can_control_login %}<div class="small mt-1">Login {% if row.login_disabled %}<span class="text-danger">disabled</span>{% else %}enabled{% endif %}</div>{% endif %}
           </td>
           {% if show_privacy_tools %}
           <td>
-            {% if row.privacy_consent_at and row.privacy_consent_version == privacy_consent_version %}
+            {% if not row.can_view_account_details %}<span class="text-muted">-</span>
+            {% elif row.privacy_consent_at and row.privacy_consent_version == privacy_consent_version %}
             <span class="badge text-bg-success">Acknowledged</span>
             <div class="small text-muted">{{ row.privacy_consent_version }} · {{ row.privacy_consent_at|date:"Y-m-d H:i" }}</div>
             {% elif row.privacy_consent_at %}
@@ -67,6 +68,8 @@
                 <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
               </svg>
             </a>
+            {% endif %}
+            {% if row.can_change_password and not row.administration_read_only %}
             <a
               class="btn btn-sm btn-outline-warning user-action-btn"
               href="{% url 'admin_portal:user_change_password' row.id %}"
@@ -81,7 +84,8 @@
                 <path d="m19 4.5 2.5 2.5"></path>
               </svg>
             </a>
-            {% if show_privacy_tools %}
+            {% endif %}
+            {% if row.can_update_account and show_privacy_tools %}
             <a
               class="btn btn-sm btn-outline-success user-action-btn"
               href="{% url 'admin_portal:user_privacy_consent_reset' row.id %}"
@@ -95,7 +99,6 @@
                 <path d="m9 15 2 2 4-5"></path>
               </svg>
             </a>
-            {% endif %}
             {% endif %}
             {% if row.can_open_roles %}
             <a

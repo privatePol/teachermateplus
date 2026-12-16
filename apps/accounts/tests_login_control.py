@@ -81,8 +81,9 @@ class LoginFixture:
             tenant_id=self.tenant.pk, campus_id=self.campus.pk,
         )
 
-    def other_loading(self):
-        campus = Campus.objects.create(tenant=self.tenant, code="OTHER", name="Other campus")
+    def other_loading(self, *, campus=None):
+        if campus is None:
+            campus = Campus.objects.create(tenant=self.tenant, code="OTHER", name="Other campus")
         department = Department.objects.create(tenant=self.tenant, campus=campus, code="OTHER", name="Other department")
         program = Program.objects.create(tenant=self.tenant, campus=campus, department=department, code="OTHER", name="Other")
         course = Course.objects.create(tenant=self.tenant, campus=campus, department=department, code="OTHER", title="Other")
@@ -658,6 +659,24 @@ class LoginControlTests(LoginFixture, TestCase):
         self.other_loading()
         with self.assertRaises(PermissionDenied):
             self.manual(True, actor=operator)
+
+    def test_manual_login_rechecks_sibling_offering_department_at_write_boundary(self):
+        role = Role.objects.create(code="DEPT-LOGIN-OP", name="Department login operator")
+        RolePermission.objects.create(role=role, permission=Permission.objects.get(code=Access.PERMISSION))
+        operator = User.objects.create_user(username="dept-login-operator", email="dept-login@example.edu")
+        UserRole.objects.create(
+            user=operator, role=role, tenant=self.tenant, campus=self.campus, department=self.department,
+        )
+        UserRole.objects.filter(user=self.user).update(department=self.department)
+        self.assertTrue(Access.can_manage(
+            actor=operator, target=self.user, tenant_id=self.tenant.pk, campus_id=self.campus.pk,
+        ))
+
+        self.other_loading(campus=self.campus)
+        with self.assertRaises(PermissionDenied):
+            self.manual(True, actor=operator)
+        self.user.refresh_from_db()
+        self.assertEqual((self.user.login_disabled, self.user.login_access_version), (False, 0))
 
     def test_no_permission_direct_deny_self_and_superuser_protection(self):
         with self.assertRaises(PermissionDenied):

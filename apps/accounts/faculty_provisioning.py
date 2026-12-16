@@ -18,7 +18,8 @@ from django.utils import timezone
 from apps.accounts.models import FacultyInvitation
 from apps.accounts.login_obligations import lock_login_users, retry_login_write
 from apps.accounts.user_administration import (
-    AccountScope, assignment_scope, default_scope, ensure_default_scope, is_protected_account,
+    ASSIGN_ROLES, DEACTIVATE_ROLES, AccountScope, account_audit_scope, assignment_scope, default_scope_is_covered, effective_scopes, replacement_default_assignments,
+    default_scope, ensure_default_scope, is_protected_account,
     lock_account_mutation, require_account_mutation, require_role_mutation, role_target_accounts,
     visible_assignments,
 )
@@ -127,10 +128,12 @@ class ScopedUserRoleAssignmentService:
         require_account_mutation(actor, user)
         role.refresh_from_db()
         cls._authorize_assignment(actor, role, tenant, campus, department, permission_code)
-        if permission_code == "user_roles.update":
+        if permission_code == ASSIGN_ROLES:
             authority = AccountScope(actor, permission_code)
             if not role_target_accounts(actor, authority).filter(pk=user.pk).exists():
                 raise PermissionDenied("The account is outside your role administration scope.")
+            if actor.pk == user.pk and not actor.is_superuser:
+                raise PermissionDenied("You cannot grant yourself a role.")
             ensure_default_scope(user, adding=(tenant.pk if tenant else (campus.tenant_id if campus else None),
                                               campus.pk if campus else None, department.pk if department else None))
 
@@ -157,7 +160,14 @@ class ScopedUserRoleAssignmentService:
             raise ValidationError("Selected role is inactive.")
         tenant_id = tenant.pk if tenant else (campus.tenant_id if campus else None)
         campus_id = campus.pk if campus else None
-        if permission_code == "user_roles.update":
+        if permission_code == ASSIGN_ROLES:
+            from apps.rbac.role_administration import CRITICAL_PERMISSION_CODES
+
+            scope = (tenant_id, campus_id, department.pk if department else None)
+            critical = role.role_permissions.filter(permission__is_active=True,
+                permission__code__in=CRITICAL_PERMISSION_CODES).values_list("permission__code", flat=True)
+            if any(not AccountScope(actor, code).allows(*scope) for code in critical):
+                raise PermissionDenied("You cannot delegate critical privileges outside your authority.")
             allowed = AccountScope(actor, permission_code).allows(
                 tenant_id, campus_id, department.pk if department else None,
             )
@@ -169,9 +179,9 @@ class ScopedUserRoleAssignmentService:
     @classmethod
     @retry_login_write
     @transaction.atomic
-    def set_active(cls, *, actor, user_id, assignment_id, active, request=None):
+    def set_active(cls, *, actor, user_id, assignment_id, active, replacement_id=None, request=None):
         actor, user = lock_account_mutation(actor, user_id)
-        authority = AccountScope(actor, "user_roles.update")
+        authority = AccountScope(actor, ASSIGN_ROLES if active else DEACTIVATE_ROLES)
         if not role_target_accounts(actor, authority).filter(pk=user.pk).exists():
             raise PermissionDenied("The account is outside your role administration scope.")
         assignment = visible_assignments(actor, user, authority=authority).filter(pk=assignment_id).first()
@@ -184,12 +194,36 @@ class ScopedUserRoleAssignmentService:
         if assignment.is_active == active:
             return False
         if active:
+            if actor.pk == user.pk and not actor.is_superuser:
+                raise PermissionDenied("You cannot reactivate your own role.")
             tenant = assignment.tenant or (assignment.campus.tenant if assignment.campus_id else None)
             cls._authorize_assignment(actor, assignment.role, tenant, assignment.campus,
-                                      assignment.department, "user_roles.update")
+                                      assignment.department, ASSIGN_ROLES)
             ensure_default_scope(user, adding=scope)
         elif assignment.role.is_active:
-            ensure_default_scope(user, excluding=assignment.pk)
+            remaining = list(effective_scopes(user, excluding=assignment.pk))
+            if not default_scope_is_covered(user, remaining):
+                if not actor.is_superuser or not replacement_id:
+                    ensure_default_scope(user, excluding=assignment.pk)
+                replacement = replacement_default_assignments(user, excluding=assignment.pk).filter(pk=replacement_id).first()
+                if replacement is None:
+                    raise ValidationError("Select a valid remaining assignment for the replacement defaults.")
+                new_scope = assignment_scope(replacement)
+                if not AccountScope(actor, "users.update").allows(*new_scope) or not AccountScope(
+                    actor, "users.update",
+                ).allows(*default_scope(user, strict=True)):
+                    raise PermissionDenied("You cannot change the account defaults.")
+                before = account_audit_scope(user)
+                user.default_tenant_id, user.default_campus_id, user.default_department_id = new_scope
+                user.save(update_fields=["default_tenant", "default_campus", "default_department"])
+                after = account_audit_scope(user)
+                AuditService.log_event(
+                    action="UPDATE", portal="ADMIN", entity_type="User", entity_id=user.pk, actor=actor,
+                    **after.audit_kwargs(), before_data={"effective_scope": before.snapshot()},
+                    after_data={"effective_scope": after.snapshot()}, request=request,
+                )
+            elif replacement_id:
+                raise ValidationError("A replacement default is not required. Reload and try again.")
         assignment.is_active = active
         assignment.save(update_fields=["is_active"])
         cls._audit_assignment(actor, assignment, not active, request)
@@ -431,7 +465,7 @@ class FacultyInvitationService:
             pk=department_id, tenant_id=tenant_id, campus_id=campus_id, is_active=True,
         ).exists():
             return False
-        return AccountScope(actor, permission_code).allows(tenant_id, campus_id, department_id)
+        return AccountScope(actor, permission_code).allows_account_scope(actor, (tenant_id, campus_id, department_id))
 
     @classmethod
     def _authorize_delivery(cls, actor, user, permission_code):

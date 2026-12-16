@@ -36,7 +36,10 @@ class Permission(LoginObligationModel, TimeStampedModel, ActivatableModel):
 
 class UserRole(LoginObligationModel):
     login_subject_field = "user_id"
-    login_obligation_fields = frozenset({"user", "user_id", "role", "role_id", "is_active"})
+    login_obligation_fields = frozenset({
+        "user", "user_id", "role", "role_id", "is_active",
+        "tenant", "tenant_id", "campus", "campus_id", "department", "department_id",
+    })
     user = models.ForeignKey("accounts.User", on_delete=models.PROTECT, related_name="user_roles")
     role = models.ForeignKey("rbac.Role", on_delete=models.PROTECT, related_name="user_roles")
     tenant = models.ForeignKey(
@@ -80,7 +83,10 @@ class RolePermission(models.Model):
 
 class UserPermission(LoginObligationModel):
     login_subject_field = "user_id"
-    login_obligation_fields = frozenset({"user", "user_id", "permission", "permission_id", "grant_type"})
+    login_obligation_fields = frozenset({
+        "user", "user_id", "permission", "permission_id", "grant_type",
+        "tenant", "tenant_id", "campus", "campus_id",
+    })
     class GrantType(models.TextChoices):
         ALLOW = "ALLOW", "Allow"
         DENY = "DENY", "Deny"
