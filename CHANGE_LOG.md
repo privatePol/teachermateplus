@@ -1,3 +1,9 @@
+## 2026-12-17 - Faculty assignment analytics and deactivation review
+
+- Count faculty assignments once in the configured academic year and term, with offering-based campus and department attribution and links to matching details.
+- Include otherwise eligible faculty in advisory review when their only open teaching loads are confirmed historical and in authorized campus and faculty scope. Show scoped history counts and a review reminder.
+- Exclude offerings whose department no longer matches their campus and tenant from assignment analytics and details.
+
 ## 2026-12-16 - Department scope for login control
 
 - Enable and disable login only when the administrator covers the account's default scope and every affected active assignment, including its department.

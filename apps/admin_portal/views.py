@@ -153,6 +153,7 @@ from .dashboard import (
     assignment_acceptance_summary,
     assignment_acceptance_token,
     faculty_account_review_summary,
+    academic_scope,
     authorized_dashboard_campuses,
     faculty_reporting_scope,
     logged_in_users as _dashboard_logged_in_users,
@@ -1487,12 +1488,12 @@ def _scoped_login_lockout_queryset(request):
     )
 
 
-def _faculty_assignment_scope_snapshot(assignment):
-    campus = getattr(assignment.faculty_user, "default_campus", None) or assignment.campus or assignment.offering.campus
-    department = (
-        getattr(assignment.faculty_user, "default_department", None)
-        or assignment.offering.department
-    )
+def _faculty_assignment_scope_snapshot(assignment, *, by_offering=False):
+    if by_offering:
+        campus, department = assignment.offering.campus, assignment.offering.department
+    else:
+        campus = assignment.faculty_user.default_campus or assignment.campus or assignment.offering.campus
+        department = assignment.faculty_user.default_department or assignment.offering.department
     full_name = (getattr(assignment.faculty_user, "full_name", "") or "").strip()
     username = (getattr(assignment.faculty_user, "username", "") or "").strip()
     faculty_label = f"{full_name} ({username})" if full_name and full_name != username else (full_name or username)
@@ -9443,10 +9444,38 @@ def _faculty_assignment_dropdown_label(user):
     return label
 
 
+def _faculty_assignments_with_valid_offering_department(request):
+    # Retain supervised-faculty access, but don't attribute an offering to a
+    # department that no longer belongs to its tenant and campus.
+    return AdminScopeService.scoped_faculty_assignments(request).filter(
+        offering__department__tenant_id=F("offering__tenant_id"),
+        offering__department__campus_id=F("offering__campus_id"),
+    )
+
+
 @portal_required("ADMIN")
 @permission_required("faculty_assignments.read")
 def faculty_assignment_list_view(request):
-    FacultyAssignmentWorkflowService.expire_overdue_assignments()
+    active_year, active_term = academic_scope(request)
+    selected_academic_year_id, selected_term_id = (active_year.pk, active_term.pk) if active_year and active_term else (None, None)
+    scope = getattr(request, "scope", {})
+    detail_keys = {"campus_id", "academic_year_id", "term_id", "department_id"}
+    detail_scope = detail_keys.intersection(request.GET)
+    detail_campus_id = detail_department_id = None
+    if detail_scope:
+        detail_campus_id = _safe_int(request.GET.get("campus_id"))
+        detail_department_id = _safe_int(request.GET.get("department_id"))
+        if (
+            not detail_campus_id or detail_campus_id != scope.get("campus_id")
+            or not selected_academic_year_id or not selected_term_id
+            or _safe_int(request.GET.get("academic_year_id")) != selected_academic_year_id
+            or _safe_int(request.GET.get("term_id")) != selected_term_id
+        ):
+            raise Http404("Faculty assignment scope is unavailable. Refresh the assignment dashboard.")
+        if "department_id" in detail_scope and not Department.objects.filter(
+            pk=detail_department_id, campus_id=detail_campus_id, tenant_id=scope.get("tenant_id"), is_active=True,
+        ).exists():
+            raise Http404("Faculty assignment department is unavailable.")
     faculty_ids = AdminScopeService.scoped_faculty_users(request)
     all_faculty = (
         User.objects.filter(id__in=faculty_ids, is_active=True)
@@ -9468,12 +9497,14 @@ def faculty_assignment_list_view(request):
 
     selected_faculty_id = _safe_int(request.GET.get("faculty_user_id"))
     selected_faculty = all_faculty.filter(id=selected_faculty_id).first() if selected_faculty_id else None
+    if detail_scope and selected_faculty is None:
+        raise Http404("Faculty member not found in your authorized scope.")
+    FacultyAssignmentWorkflowService.expire_overdue_assignments()
     show_assign_box = request.GET.get("assign") == "1" and selected_faculty is not None
 
     offering_q = request.GET.get("offering_q", "").strip()
     selected_section_id = _safe_int(request.GET.get("section_id"))
     assignment_note = (request.GET.get("assignment_note") or "").strip()
-    selected_academic_year_id, selected_term_id = _admin_active_academic_scope_ids(request)
     sections = AdminScopeService.active_scoped_sections(request).order_by("code")
     assignable_offerings = (
         _filter_to_admin_active_academic_scope(
@@ -9504,11 +9535,7 @@ def faculty_assignment_list_view(request):
     assignment_metric_cards = []
     if selected_faculty:
         selected_faculty_assignments = (
-            _filter_to_admin_active_academic_scope(
-                request,
-                AdminScopeService.scoped_faculty_assignments(request),
-                prefix="offering__",
-            )
+            _faculty_assignments_with_valid_offering_department(request)
             .filter(
                 faculty_user_id=selected_faculty.id,
                 is_active=True,
@@ -9523,6 +9550,18 @@ def faculty_assignment_list_view(request):
             )
             .order_by("offering__academic_year__start_date", "offering__term__sequence_no", "offering__course__code")
         )
+        if selected_term_id:
+            selected_faculty_assignments = selected_faculty_assignments.filter(
+                offering__tenant_id=scope["tenant_id"],
+                offering__academic_year_id=selected_academic_year_id,
+                offering__term_id=selected_term_id,
+            ).exclude(offering__status=CourseOffering.Status.ARCHIVED)
+        if detail_campus_id:
+            selected_faculty_assignments = selected_faculty_assignments.filter(
+                offering__campus_id=detail_campus_id,
+            )
+        if detail_department_id:
+            selected_faculty_assignments = selected_faculty_assignments.filter(offering__department_id=detail_department_id)
         if selected_section_id:
             selected_faculty_assignments = selected_faculty_assignments.filter(offering__section_id=selected_section_id)
         count_snapshot = _assignment_counts(selected_faculty_assignments)
@@ -9585,6 +9624,7 @@ def faculty_assignment_list_view(request):
             else None
         ),
         "show_assign_box": show_assign_box,
+        "assignment_scope_label": f"{active_year.code} / {active_term.code}" if active_year and active_term else "",
         "offering_q": offering_q,
         "selected_academic_year_id": selected_academic_year_id,
         "selected_term_id": selected_term_id,
@@ -10418,39 +10458,39 @@ def faculty_final_clearance_verify_view(request, report_id: int):
 def faculty_assignment_dashboard_view(request):
     FacultyAssignmentWorkflowService.expire_overdue_assignments()
 
+    scope = getattr(request, "scope", {})
+    active_year, active_term = academic_scope(request)
     selected_campus_id = _safe_int(request.GET.get("campus_id"))
     selected_department_id = _safe_int(request.GET.get("department_id"))
     faculty_q = (request.GET.get("faculty_q") or "").strip()
 
-    campus_options = AdminScopeService.active_scoped_campuses(request).order_by("code", "name")
-    department_options = AdminScopeService.active_scoped_departments(request).order_by("campus__code", "name")
-    if selected_campus_id:
-        department_options = department_options.filter(campus_id=selected_campus_id)
-
-    assignment_queryset = (
-        AdminScopeService.scoped_faculty_assignments(request)
-        .filter(is_active=True)
-        .select_related(
-            "faculty_user",
-            "faculty_user__default_campus",
-            "faculty_user__default_department",
-            "offering",
-            "offering__course",
-            "offering__section",
-            "offering__campus",
-            "offering__department",
-        )
-    )
+    campuses = authorized_dashboard_campuses(request, {"admin_portal.access", "faculty_assignments.read"})
+    campus_options = [campus for campus in campuses if campus["id"] == scope.get("campus_id")]
+    assignment_queryset = FacultyAssignment.objects.none()
+    if active_year and active_term and campus_options:
+        assignment_queryset = _faculty_assignments_with_valid_offering_department(request).filter(
+            is_active=True,
+            offering__tenant_id=scope["tenant_id"], offering__campus_id=campus_options[0]["id"],
+            offering__academic_year_id=active_year.pk, offering__term_id=active_term.pk,
+        ).exclude(offering__status=CourseOffering.Status.ARCHIVED)
+    department_options = Department.objects.filter(
+        pk__in=assignment_queryset.order_by().values("offering__department_id"),
+    ).select_related("campus").order_by("campus__code", "name")
 
     assignment_rows = []
     lowered_faculty_q = faculty_q.lower()
-    selected_department_ids = AdminScopeService.expand_department_filter_ids(
-        selected_department_id,
-        campus_id=selected_campus_id,
-    )
+    selected_department_ids = []
+    if department_options.filter(pk=selected_department_id).exists():
+        selected_department_ids = AdminScopeService.expand_department_filter_ids(
+            selected_department_id,
+            tenant_id=scope.get("tenant_id"),
+            campus_id=scope.get("campus_id"),
+        )
     for assignment in assignment_queryset:
-        scope_snapshot = _faculty_assignment_scope_snapshot(assignment)
-        if selected_campus_id and scope_snapshot["campus_id"] != selected_campus_id:
+        scope_snapshot = _faculty_assignment_scope_snapshot(assignment, by_offering=True)
+        if request.GET.get("campus_id") and scope_snapshot["campus_id"] != selected_campus_id:
+            continue
+        if request.GET.get("department_id") and not selected_department_id:
             continue
         if selected_department_id and scope_snapshot["department_id"] not in selected_department_ids:
             continue
@@ -10471,7 +10511,7 @@ def faculty_assignment_dashboard_view(request):
     due_soon_cutoff = now + timedelta(days=1)
     faculty_ids = {assignment.faculty_user_id for assignment in assignment_rows}
     overall_counts = {
-        "assigned_count": len(assignment_rows),
+        "assigned_count": 0,
         "accepted_count": 0,
         "pending_acceptance_count": 0,
         "clarification_count": 0,
@@ -10507,7 +10547,7 @@ def faculty_assignment_dashboard_view(request):
             scope_snapshot["campus_id"],
             scope_snapshot["department_id"] or f"department:{scope_snapshot['department_label']}",
         )
-        faculty_key = assignment.faculty_user_id
+        faculty_key = (assignment.faculty_user_id, *department_key)
 
         campus_bucket = campus_buckets.setdefault(
             campus_key,
@@ -10549,6 +10589,13 @@ def faculty_assignment_dashboard_view(request):
             {
                 "faculty_user_id": assignment.faculty_user_id,
                 "faculty_label": scope_snapshot["faculty_label"],
+                "detail_url": _url_with_query_params(reverse("admin_portal:faculty_assignment_list"), {
+                    "faculty_user_id": assignment.faculty_user_id,
+                    "campus_id": scope_snapshot["campus_id"],
+                    "department_id": scope_snapshot["department_id"],
+                    "academic_year_id": active_year.pk,
+                    "term_id": active_term.pk,
+                }),
                 "campus_label": scope_snapshot["campus_label"],
                 "department_label": scope_snapshot["department_label"],
                 "assigned_count": 0,
@@ -10562,11 +10609,11 @@ def faculty_assignment_dashboard_view(request):
         )
         _apply_bucket_counts(faculty_bucket, assignment)
 
-    def _decorate_rows(rows, include_faculty_total=False):
+    def _decorate_rows(rows):
         decorated = []
         for row in rows:
             assigned = row["assigned_count"]
-            row["acceptance_rate"] = round((row["accepted_count"] / assigned) * 100, 1) if assigned else 0
+            row["acceptance_rate"] = round((row["accepted_count"] / assigned) * 100, 1) if assigned else None
             if "faculty_ids" in row:
                 row["faculty_count"] = len(row["faculty_ids"])
             decorated.append(row)
@@ -10599,7 +10646,10 @@ def faculty_assignment_dashboard_view(request):
         {
             "label": "Accepted",
             "value": overall_counts["accepted_count"],
-            "meta": f"{round((overall_counts['accepted_count'] / overall_counts['assigned_count']) * 100, 1) if overall_counts['assigned_count'] else 0:.1f}% accepted or administratively confirmed.",
+            "meta": (
+                f"{overall_counts['accepted_count'] / overall_counts['assigned_count']:.1%} accepted or administratively confirmed."
+                if overall_counts["assigned_count"] else "No qualifying assignments."
+            ),
         },
         {
             "label": "Pending Acceptance",
@@ -10630,6 +10680,8 @@ def faculty_assignment_dashboard_view(request):
         "department_rows": department_rows,
         "faculty_rows": faculty_rows,
         "overall_counts": overall_counts,
+        "active_year": active_year,
+        "active_term": active_term,
     }
     context.update(_scope_context(request))
     return render(request, "admin_portal/academics/faculty_assignment_dashboard.html", context)

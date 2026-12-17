@@ -1,3 +1,19 @@
+## 2026-12-17 - Faculty analytics and deactivation remediation
+
+- Candidate: feat/admin-portal-consolidated-improvements at e377d1f4ba9c70e2ea8fbba02dde148687b2fac3, D:\codex-worktrees\TMP-Admin-Portal-Consolidated-Improvements. Remediated B01 through B03 in the existing unstaged candidate.
+- Both analytics and details exclude offerings whose department was moved outside their tenant or campus. The advisory waives only historical OPEN obligations within authorized faculty and campus scope, with a coherent nonoverlapping calendar. The summary and drawer agree on eligibility. The drawer shows selected-campus counts and warns about authorized historical OPEN work elsewhere when applicable.
+- Updated views.py, dashboard.py, the account review detail template, both focused test files, change log, context and handoff. The full candidate also retains the prior assignment templates and Admin guide changes.
+- Validation: 31 focused Django tests and one Headless Edge test at 1440 and 390 px passed using disposable SQLite. The fixed December 17, 2026 fixture reports zero current loads and five historical OPEN offerings with a warning. Login protection is unchanged. Django check, migration drift, read-only plan and Git whitespace checks passed. The baseline's existing rbac.0038 was not applied.
+- Next: focused independent re-review of B01 through B03 before any staging or release gate. Keep the original DEB and CML worktrees intact. No Staging or Production data was changed.
+
+## 2026-12-17 - Faculty assignment analytics and deactivation advisory
+
+- Candidate: feat/admin-portal-consolidated-improvements in D:\codex-worktrees\TMP-Admin-Portal-Consolidated-Improvements at e377d1f4ba9c70e2ea8fbba02dde148687b2fac3. Fast-forwarded from audited cb9ba4f to verified origin/main. Work is unstaged.
+- Completed FAD-01 through FAD-04 and FDR-01 through FDR-02. The report uses the configured AY/term, counts each active assignment once, attributes loads to the teaching campus and department, and verifies drill-down scope. The advisory permits confirmed historical OPEN loads and shows their authorized campus count. Clearance and automatic login protections remain in place.
+- Files: apps/admin_portal/views.py, dashboard.py, tests_assignment_acceptance.py and tests_dashboard_layout.py; faculty assignment dashboard and list templates, faculty account review detail and Admin guide; change log, context and handoff.
+- Validation: 28 focused Django regressions plus one Headless Edge test passed on disposable SQLite. Edge at 1440 and 390 px verified the real dashboard, advisory drawer and linked detail. Django system check, migration drift and read-only plan passed. No candidate migration. Baseline includes the existing RBAC 0038 migration.
+- Next: independent review of the unstaged candidate, then separately authorized release gates. Verify the exact deployed candidate and reported scenario in Staging before promotion. No Staging or Production faculty or account changes.
+
 ## 2026-12-16 - Department scope remediation for login control
 
 - Candidate D:/teachermateplus-user-admin, feat/user-administration-privileges at a196e43469ca9aedbf0f747f1566f3bb4973c092. Existing privileges changes remain unstaged. Original DEB branch, HEAD, and Git status matched preflight.

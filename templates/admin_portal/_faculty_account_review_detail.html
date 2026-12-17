@@ -5,7 +5,14 @@
   <p>{{ page_obj.paginator.count }} accounts for IT/MIS review</p>
   <ul class="list-unstyled">
     {% for row in page_obj %}
-    <li class="border-bottom py-2 text-break"><strong>{{ row.name }}</strong><br>{{ row.email }}</li>
+    <li class="border-bottom py-2 text-break">
+      <strong>{{ row.name }}</strong><br>{{ row.email }}<br>
+      <span>Current teaching loads: {{ row.current_load_count }}</span><br>
+      <span>Historical OPEN offerings: {{ row.historical_open_count }}</span>
+      {% if row.has_historical_open_load %}
+      <p class="small mb-0">Review outstanding academic obligations before deactivation.</p>
+      {% endif %}
+    </li>
     {% endfor %}
   </ul>
   {% if page_obj.has_other_pages %}

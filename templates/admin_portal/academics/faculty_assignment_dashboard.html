@@ -56,7 +56,7 @@
         <div class="col-md-4">
           <label class="form-label">Campus</label>
           <select class="form-select" name="campus_id">
-            <option value="">All Campuses</option>
+            <option value="">Selected campus scope</option>
             {% for campus in campus_options %}
             <option value="{{ campus.id }}" {% if selected_campus_id == campus.id %}selected{% endif %}>{{ campus.code }} - {{ campus.name }}</option>
             {% endfor %}
@@ -83,11 +83,16 @@
     </div>
   </div>
 
+  {% if active_year and active_term %}
+  <p class="small text-muted mb-3">Academic scope: {{ active_year.code }} / {{ active_term.code }}</p>
+  {% else %}
+  <p class="alert alert-warning" role="status">Academic scope unavailable. Configure the active academic year and term.</p>
+  {% endif %}
   <div class="assignment-dashboard-grid mb-3">
     {% for card in metric_cards %}
     <div class="assignment-dashboard-card">
       <div class="label">{{ card.label }}</div>
-      <div class="value">{{ card.value }}</div>
+      <div class="value">{% if active_year and active_term %}{{ card.value }}{% else %}&mdash;{% endif %}</div>
       <div class="meta">{{ card.meta }}</div>
     </div>
     {% endfor %}
@@ -203,7 +208,7 @@
             <td>{{ row.expired_count }}</td>
             <td>{{ row.acceptance_rate }}%</td>
             <td>
-              <a class="btn btn-sm btn-outline-success" href="{% url 'admin_portal:faculty_assignment_list' %}?faculty_user_id={{ row.faculty_user_id }}">Open</a>
+              <a class="btn btn-sm btn-outline-success" href="{{ row.detail_url }}">Open</a>
             </td>
           </tr>
           {% empty %}

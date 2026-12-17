@@ -1,3 +1,9 @@
+## Faculty assignment analytics and advisory scope (2026-12-17)
+
+- Assignment analytics uses the selected campus and the tenant's configured year and term. Counts include primary and secondary loads and exclude archived offerings. Faculty snapshot links carry the exact authorized academic pair, campus and teaching department, which the destination verifies.
+- Analytics and details both exclude offerings whose department belongs to another tenant or campus. Supervised-faculty authorization remains the basis of access.
+- Deactivation recommendations waive historical OPEN obligations only within the viewer's authorized campus and faculty scope. Valid dates must establish that the term ended before the configured term without overlap. Uncertain dates, obligations outside scope, and existing protections remain protective. The drawer uses the same eligibility rules, shows the selected campus count, and warns when the eligible faculty member has historical OPEN work anywhere in the authorized report scope. The clearance login policy is unchanged.
+
 ## Department scope for manual login control (2026-12-16)
 
 - Manual login changes impact the whole account. Resolve effective roles and active teaching loads at their actual tenant, campus, and department. A role with a blank department requires authority over its broader scope.

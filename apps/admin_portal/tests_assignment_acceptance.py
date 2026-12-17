@@ -31,7 +31,7 @@ from apps.grading.models import (
 )
 from apps.grading.reporting import FacultyFinalClearanceReportService
 from apps.notifications.models import SubmissionNonComplianceNotice
-from apps.rbac.models import Permission, Role, RolePermission, UserRole
+from apps.rbac.models import Permission, Role, RolePermission, UserPermission, UserRole
 from apps.students.models import Student
 from apps.tenants.models import Campus, Department, Program, Tenant
 
@@ -1183,6 +1183,121 @@ class AdminFacultyAssignmentAcceptanceViewTests(TestCase):
             response,
             "Email scoped Area Chairs, College Deans, and CAOs about assignments below the configured readiness threshold",
         )
+
+    def test_dashboard_current_counts_reconcile_with_scoped_detail_and_reject_scope_overrides(self):
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.pk, academic_year=self.academic_year, term=self.term,
+        )
+        other_department = Department.objects.create(
+            tenant=self.tenant, campus=self.campus, code="TEACHING", name="Teaching Department",
+        )
+        other_campus = Campus.objects.create(tenant=self.tenant, code="HOME", name="Home Campus")
+        self.faculty_user.default_campus = other_campus
+        self.faculty_user.save(update_fields=["default_campus"])
+        old_term = Term.objects.create(
+            tenant=self.tenant, academic_year=self.academic_year, code="OLD", name="Old",
+        )
+        assignments = []
+        for index in range(8):
+            section = Section.objects.create(
+                tenant=self.tenant, campus=self.campus, department=self.department, program=self.program,
+                code=f"ANALYTICS-{index}", name=f"Analytics {index}",
+            )
+            offering = CourseOffering.objects.create(
+                tenant=self.tenant, campus=self.campus, department=other_department, program=self.program,
+                academic_year=self.academic_year, term=old_term if index == 5 else self.term,
+                course=self.course, section=section, status="ARCHIVED" if index == 6 else "OPEN",
+            )
+            assignments.append(FacultyAssignment.objects.create(
+                tenant=self.tenant, campus=self.campus, offering=offering, faculty_user=self.faculty_user,
+                is_active=index != 7, is_primary=index % 2 == 0, response_status="ACCEPTED",
+                accepted_at=timezone.now(), accepted_by=self.faculty_user,
+            ))
+        self.client.force_login(self.admin_user)
+        url = reverse("admin_portal:faculty_assignment_dashboard")
+        scoped = self.client.get(url, {"department_id": other_department.pk})
+        counts = scoped.context["overall_counts"]
+        self.assertEqual((counts["assigned_count"], counts["accepted_count"]), (5, 5))
+        for key in ("campus_rows", "department_rows", "faculty_rows"):
+            row, = scoped.context[key]
+            self.assertEqual((row["assigned_count"], row["accepted_count"], row["acceptance_rate"]), (5, 5, 100))
+            self.assertEqual(row["campus_label"], self.campus.code)
+        self.assertEqual(scoped.context["department_rows"][0]["department_label"], other_department.name)
+        self.assertContains(scoped, "100.0% accepted")
+        detail_url = scoped.context["faculty_rows"][0]["detail_url"]
+        detail = self.client.get(detail_url)
+        self.assertEqual(detail.context["assigned_count"], 5)
+        self.assertEqual(set(detail.context["selected_faculty_assignments"]), set(assignments[:5]))
+        self.assertContains(detail, f"Academic scope: {self.academic_year.code} / {self.term.code}")
+        for param, value in (("campus_id", other_campus.pk), ("term_id", old_term.pk), ("academic_year_id", 0)):
+            self.assertEqual(self.client.get(f"{detail_url}&{param}={value}").status_code, 404)
+        tenant_role = Role.objects.create(code="TENANT_ADMIN", name="Tenant Admin")
+        for permission in Permission.objects.filter(code__in=("admin_portal.access", "faculty_assignments.read")):
+            RolePermission.objects.create(role=tenant_role, permission=permission)
+        grant = UserRole.objects.get(user=self.admin_user, role__code="CAMPUS_ADMIN")
+        original = (grant.role_id, grant.campus_id, grant.department_id)
+        grant.role, grant.campus, grant.department = tenant_role, None, None
+        grant.save(update_fields=["role", "campus", "department"])
+        self.assertEqual(self.client.get(url, {"department_id": other_department.pk}).context["overall_counts"]["assigned_count"], 5)
+        self.assertEqual(self.client.get(detail_url).context["assigned_count"], 5)
+        grant.role_id, grant.campus_id, grant.department_id = original
+        grant.save(update_fields=["role", "campus", "department"])
+        self.admin_user.is_superuser = True
+        self.admin_user.save(update_fields=["is_superuser"])
+        self.assertEqual(self.client.get(url, {"department_id": other_department.pk}).context["overall_counts"]["assigned_count"], 5)
+        self.assertEqual(self.client.get(detail_url).context["assigned_count"], 5)
+        UserPermission.objects.create(
+            user=self.admin_user, permission=Permission.objects.get(code="faculty_assignments.read"),
+            tenant=self.tenant, campus=self.campus, grant_type="DENY",
+        )
+        self.assertEqual(self.client.get(detail_url).status_code, 403)
+
+    def test_transferred_offering_department_is_excluded_from_dashboard_and_detail(self):
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.pk, academic_year=self.academic_year, term=self.term,
+        )
+        department = Department.objects.create(
+            tenant=self.tenant, campus=self.campus, code="TRANSFERRED-HIDDEN", name="Transferred hidden department",
+        )
+        section = Section.objects.create(
+            tenant=self.tenant, campus=self.campus, department=self.department, program=self.program,
+            code="TRANSFERRED", name="Transferred test section",
+        )
+        offering = CourseOffering.objects.create(
+            tenant=self.tenant, campus=self.campus, department=department, program=self.program,
+            academic_year=self.academic_year, term=self.term, course=self.course, section=section, status="OPEN",
+        )
+        FacultyAssignment.objects.create(offering=offering, faculty_user=self.faculty_user)
+        self.client.force_login(self.admin_user)
+        url = reverse("admin_portal:faculty_assignment_dashboard")
+        before = self.client.get(url)
+        stale_url = next(row["detail_url"] for row in before.context["faculty_rows"] if row["department_label"] == department.name)
+        self.assertEqual(self.client.get(stale_url).context["assigned_count"], 1)
+        other = Campus.objects.create(tenant=self.tenant, code="HIDDEN", name="Hidden campus")
+        Department.objects.filter(pk=department.pk).update(campus=other)
+
+        after = self.client.get(url)
+        self.assertNotContains(after, department.name)
+        self.assertNotContains(after, department.code)
+        self.assertNotContains(after, f"department_id={department.pk}")
+        self.assertNotIn(department.pk, {option.pk for option in after.context["department_options"]})
+        self.assertEqual(after.context["overall_counts"]["assigned_count"], before.context["overall_counts"]["assigned_count"] - 1)
+        for key in ("campus_rows", "department_rows", "faculty_rows"):
+            self.assertEqual(sum(row["assigned_count"] for row in after.context[key]), after.context["overall_counts"]["assigned_count"])
+        for row in after.context["faculty_rows"]:
+            self.assertEqual(self.client.get(row["detail_url"]).context["assigned_count"], row["assigned_count"])
+        self.assertEqual(self.client.get(stale_url).status_code, 404)
+        detail = self.client.get(reverse("admin_portal:faculty_assignment_list"), {"faculty_user_id": self.faculty_user.pk})
+        self.assertNotIn(offering.pk, {row.offering_id for row in detail.context["selected_faculty_assignments"]})
+
+    def test_dashboard_never_calls_catalog_history_current_without_configured_scope(self):
+        self.assertTrue(FacultyAssignment.objects.filter(offering=self.offering, faculty_user=self.faculty_user).exists())
+        AcademicGovernanceService.set_active_scope(tenant_id=self.tenant.pk, academic_year=None, term=None)
+        self.client.force_login(self.admin_user)
+        response = self.client.get(reverse("admin_portal:faculty_assignment_dashboard"))
+        self.assertContains(response, "Academic scope unavailable")
+        self.assertEqual(response.context["overall_counts"]["assigned_count"], 0)
+        self.assertFalse(response.context["faculty_rows"])
 
     def test_assignment_dashboard_view_loads(self):
         self.client.force_login(self.admin_user)

@@ -1,6 +1,6 @@
 """Pending queue/count/list parity and layout regression fixtures."""
 import os
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -862,7 +862,12 @@ class FacultyDashboardReportingTests(TestCase):
         self.assertContains(self.client.get(drawer_url, drawer_params), inside_account.email)
         self.assertNotContains(self.client.get(drawer_url, drawer_params), unassigned.email)
 
+        analytics_url = reverse("admin_portal:faculty_assignment_dashboard")
+        analytics = self.client.get(analytics_url)
+        self.assertEqual(analytics.context["overall_counts"]["assigned_count"], 1)
+        self.assertNotContains(analytics, pending.first_name)
         Department.objects.filter(pk=self.department.pk).update(is_active=False)
+        self.assertEqual(self.client.get(analytics_url).context["overall_counts"]["assigned_count"], 0)
         for params in ({}, {"campus_scope": "authorized"}):
             with self.subTest(mode=params):
                 response = self.dashboard(**params)
@@ -878,6 +883,216 @@ class FacultyDashboardReportingTests(TestCase):
         unrestricted_dean = self.dashboard(campus_scope="authorized")
         self.assertEqual(unrestricted_dean.context["assignment_acceptance"]["campuses"][0]["total"], 1)
         self.assertContains(self.client.get(report_url, {"campus_scope": "authorized"}), unassigned.email)
+
+    def configure_december_review_scope(self):
+        # The Staging evidence establishes the previous term end. The remaining
+        # calendar boundaries are synthetic and internally consistent.
+        self.campus.code = "NCBA-TAYTAY"
+        self.campus.save(update_fields=["code"])
+        AcademicYear.objects.filter(pk=self.academic_year.pk).update(
+            code="AY2627", start_date=date(2026, 6, 1), end_date=date(2027, 5, 31),
+        )
+        Term.objects.filter(pk=self.term.pk).update(
+            code="2ND-SEM", sequence_no=2, start_date=date(2026, 11, 3), end_date=date(2027, 4, 30),
+        )
+        self.academic_year.refresh_from_db()
+        self.term.refresh_from_db()
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.pk, academic_year=self.academic_year, term=self.term,
+        )
+
+    def historical_open_faculty(self):
+        self.configure_december_review_scope()
+        previous = Term.objects.create(
+            tenant=self.tenant, academic_year=self.academic_year, code="1ST-SEM", name="First Semester",
+            sequence_no=1, start_date=date(2026, 6, 1), end_date=date(2026, 10, 30),
+        )
+        faculty = self.faculty("historical-only-faculty")
+        for index in range(5):
+            offering = self.outstanding_offering(f"HISTORICAL-{index}", term_id=previous.pk, status="OPEN")
+            FacultyAssignment.objects.create(
+                faculty_user=faculty, offering=offering, is_primary=True, response_status="ACCEPTED",
+                accepted_at=timezone.now(), accepted_by=faculty,
+            )
+        return faculty
+
+    @patch("apps.admin_portal.dashboard.timezone.localdate", return_value=date(2026, 12, 17))
+    def test_previous_open_loads_are_advisory_only_and_do_not_count_in_current_analytics(self, _review_date):
+        faculty = self.historical_open_faculty()
+        analytics = self.client.get(reverse("admin_portal:faculty_assignment_dashboard"), {"faculty_q": faculty.username})
+        self.assertEqual(analytics.context["overall_counts"]["assigned_count"], 0)
+        self.assertEqual(analytics.context["overall_counts"]["accepted_count"], 0)
+        self.assertNotContains(analytics, "0.0% accepted")
+        self.assertEqual(self.dashboard().context["faculty_account_review"]["total"], 1)
+        drawer = self.client.get(reverse("admin_portal:faculty_account_review_details"), {
+            "campus_scope": "authorized", "campus_id": self.campus.pk,
+        })
+        row, = drawer.context["page_obj"]
+        self.assertEqual((row["pk"], row["current_load_count"], row["historical_open_count"]), (faculty.pk, 0, 5))
+        self.assertContains(drawer, "Review outstanding academic obligations before deactivation.")
+        self.assertTrue(LoginAccessService.exception_reason(faculty, self.campus.pk, self.term.pk))
+        self.assertEqual(LoginAccessService.continuing_assignments(faculty.pk).count(), 5)
+        faculty.refresh_from_db()
+        self.assertFalse(faculty.login_disabled)
+
+    @patch("apps.admin_portal.dashboard.timezone.localdate", return_value=date(2026, 12, 17))
+    def test_advisory_keeps_ambiguous_and_current_obligations_and_limits_historical_counts(self, _review_date):
+        campus, _, other = self.multi_campus_cml()
+        faculty = self.historical_open_faculty()
+        faculty_role = Role.objects.get(code="FACULTY")
+        UserRole.objects.create(user=faculty, role=faculty_role, tenant=self.tenant, campus=campus)
+        historical = Term.objects.get(tenant=self.tenant, code="1ST-SEM")
+        remote_history = self.clone_offering(
+            campus_id=campus.pk, department_id=other.offering.department_id,
+            program_id=other.offering.program_id, course_id=other.offering.course_id,
+            section_id=other.offering.section_id, term_id=historical.pk, status="OPEN",
+        )
+        FacultyAssignment.objects.create(faculty_user=faculty, offering=remote_history)
+        ambiguous_term = Term.objects.create(
+            tenant=self.tenant, academic_year=self.academic_year, code="AMBIGUOUS", name="No end",
+            sequence_no=1,
+        )
+        ambiguous = self.faculty("ambiguous-load")
+        FacultyAssignment.objects.create(
+            faculty_user=ambiguous, offering=self.outstanding_offering("AMBIG", term_id=ambiguous_term.pk, status="OPEN"),
+        )
+        current = self.faculty("current-elsewhere")
+        UserRole.objects.create(user=current, role=faculty_role, tenant=self.tenant, campus=campus)
+        FacultyAssignment.objects.create(faculty_user=current, offering=other.offering)
+        drawer_url = reverse("admin_portal:faculty_account_review_details")
+        visible = self.dashboard().context["faculty_account_review"]
+        self.assertEqual(visible["total"], 1)
+        for campus_id, count in ((self.campus.pk, 5), (campus.pk, 1)):
+            drawer = self.client.get(drawer_url, {"campus_scope": "authorized", "campus_id": campus_id})
+            row, = drawer.context["page_obj"]
+            self.assertEqual((row["pk"], row["historical_open_count"]), (faculty.pk, count))
+            self.assertNotContains(drawer, current.email)
+            self.assertNotContains(drawer, ambiguous.email)
+        DashboardQueueTests.deny(self, "users.read")
+        self.assertEqual(self.client.get(drawer_url, {"campus_id": self.campus.pk}).status_code, 403)
+
+    @patch("apps.admin_portal.dashboard.timezone.localdate", return_value=date(2026, 12, 17))
+    def test_advisory_counts_ended_prior_academic_year_without_releasing_other_tenant_protection(self, _review_date):
+        self.configure_december_review_scope()
+        faculty = self.faculty("prior-year-faculty")
+        year = AcademicYear.objects.create(
+            tenant=self.tenant, code="OLDER", name="Older calendar",
+            start_date=self.academic_year.start_date - timedelta(days=365),
+            end_date=self.academic_year.start_date - timedelta(days=1),
+        )
+        term = Term.objects.create(
+            tenant=self.tenant, academic_year=year, code="OLDER", name="Older",
+            start_date=year.start_date, end_date=year.end_date,
+        )
+        historical = self.outstanding_offering("OLDER", academic_year_id=year.pk, term_id=term.pk, status="OPEN")
+        FacultyAssignment.objects.create(faculty_user=faculty, offering=historical)
+        drawer_url = reverse("admin_portal:faculty_account_review_details")
+        params = {"campus_id": self.campus.pk}
+        drawer = self.client.get(drawer_url, params)
+        row, = drawer.context["page_obj"]
+        self.assertEqual((row["pk"], row["historical_open_count"]), (faculty.pk, 1))
+
+        foreign = Tenant.objects.create(code="OBLIGATION", name="Other tenant")
+        foreign_campus = Campus.objects.create(tenant=foreign, code="OTHER", name="Other campus")
+        # Legacy foreign offering references must still protect the account.
+        obligation = self.clone_offering(
+            tenant_id=foreign.pk, campus_id=foreign_campus.pk, section_id=historical.section_id,
+            academic_year_id=year.pk, term_id=term.pk, status="CLOSED",
+        )
+        FacultyAssignment.objects.create(faculty_user=faculty, offering=obligation)
+        self.assertEqual(self.dashboard().context["faculty_account_review"]["total"], 0)
+        self.assertNotContains(self.client.get(drawer_url, params), faculty.email)
+
+    @patch("apps.admin_portal.dashboard.timezone.localdate", return_value=date(2026, 12, 17))
+    def test_advisory_waives_only_authorized_faculty_campus_obligations(self, _review_date):
+        campus, _, remote = self.multi_campus_cml()
+        self.configure_december_review_scope()
+        faculty = self.faculty("only-remote-history")
+        previous = Term.objects.create(
+            tenant=self.tenant, academic_year=self.academic_year, code="1ST-SEM", name="First Semester",
+            sequence_no=1, start_date=date(2026, 6, 1), end_date=date(2026, 10, 30),
+        )
+        reference = remote.offering
+        historical = self.clone_offering(
+            campus_id=campus.pk, section_id=reference.section_id, program_id=reference.program_id,
+            course_id=reference.course_id, department_id=reference.department_id, term_id=previous.pk, status="OPEN",
+        )
+        FacultyAssignment.objects.create(faculty_user=faculty, offering=historical)
+        admin_scope = UserRole.objects.filter(user=self.admin_user, role__code="DEAN")
+        faculty_role = Role.objects.get(code="FACULTY")
+        remote_role = UserRole.objects.create(user=faculty, role=faculty_role, tenant=self.tenant, campus=campus)
+        url = reverse("admin_portal:faculty_account_review_details")
+        params = {"campus_scope": "authorized", "campus_id": self.campus.pk}
+
+        admin_scope.update(campus=self.campus)
+        self.assertEqual(self.dashboard().context["faculty_account_review"]["total"], 0)
+        self.assertNotContains(self.client.get(url, params), faculty.email)
+        self.assertEqual(self.client.get(url, {**params, "campus_id": campus.pk}).status_code, 403)
+
+        admin_scope.update(campus=None)
+        remote_role.is_active = False
+        remote_role.save(update_fields=["is_active"])
+        self.assertEqual(self.dashboard().context["faculty_account_review"]["total"], 0)
+        self.assertNotContains(self.client.get(url, params), faculty.email)
+
+        remote_role.is_active = True
+        remote_role.save(update_fields=["is_active"])
+        summary = self.dashboard().context["faculty_account_review"]
+        self.assertEqual((summary["total"], [row["count"] for row in summary["campuses"]]), (1, [1, 1]))
+        for campus_id, count in ((self.campus.pk, 0), (campus.pk, 1)):
+            drawer = self.client.get(url, {**params, "campus_id": campus_id})
+            row, = drawer.context["page_obj"]
+            self.assertEqual((row["pk"], row["historical_open_count"]), (faculty.pk, count))
+            self.assertContains(drawer, "Review outstanding academic obligations before deactivation.")
+
+        UserPermission.objects.create(
+            user=self.admin_user, permission=Permission.objects.get(code="users.read"),
+            tenant=self.tenant, campus=campus, grant_type="DENY",
+        )
+        self.assertEqual(self.dashboard().context["faculty_account_review"]["total"], 0)
+        self.assertNotContains(self.client.get(url, params), faculty.email)
+
+    @patch("apps.admin_portal.dashboard.timezone.localdate", return_value=date(2026, 12, 17))
+    def test_advisory_protects_incoherent_or_overlapping_calendars(self, _review_date):
+        faculty = self.historical_open_faculty()
+        previous = Term.objects.get(tenant=self.tenant, code="1ST-SEM")
+        url = reverse("admin_portal:faculty_account_review_details")
+        params = {"campus_scope": "authorized", "campus_id": self.campus.pk}
+
+        def assert_protected():
+            self.assertEqual(self.dashboard().context["faculty_account_review"]["total"], 0)
+            self.assertNotContains(self.client.get(url, params), faculty.email)
+
+        self.assertEqual(self.dashboard().context["faculty_account_review"]["total"], 1)
+        for model, pk, field, value in (
+            (Term, self.term.pk, "start_date", None),
+            (Term, self.term.pk, "end_date", None),
+            (Term, self.term.pk, "end_date", date(2027, 6, 1)),
+            (Term, self.term.pk, "start_date", date(2027, 5, 1)),
+            (Term, previous.pk, "start_date", None),
+            (Term, previous.pk, "start_date", date(2026, 5, 31)),
+            (Term, previous.pk, "end_date", date(2026, 11, 3)),
+            (Term, previous.pk, "end_date", date(2026, 5, 31)),
+            (Term, previous.pk, "sequence_no", 3),
+        ):
+            with self.subTest(term=pk, field=field, value=value):
+                rows = model.objects.filter(pk=pk)
+                original = rows.values_list(field, flat=True).get()
+                rows.update(**{field: value})
+                assert_protected()
+                rows.update(**{field: original})
+
+        prior_year = AcademicYear.objects.create(
+            tenant=self.tenant, code="OVERLAP", name="Overlapping prior year",
+            start_date=date(2025, 6, 1), end_date=date(2026, 12, 15),
+        )
+        prior = Term.objects.create(
+            tenant=self.tenant, academic_year=prior_year, code="OVERLAP", name="Overlap",
+            start_date=date(2026, 10, 1), end_date=date(2026, 11, 15),
+        )
+        offering = self.outstanding_offering("OVERLAP", academic_year_id=prior_year.pk, term_id=prior.pk, status="OPEN")
+        FacultyAssignment.objects.create(faculty_user=faculty, offering=offering)
+        assert_protected()
 
     def test_account_review_shares_login_protection_for_admin_grants_and_continuing_loads(self):
         direct_admin = self.faculty("direct-admin-protected")

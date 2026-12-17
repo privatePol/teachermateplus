@@ -7,6 +7,7 @@ from django.contrib.sessions.models import Session
 from django.core import signing
 from django.core.paginator import Paginator
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
@@ -16,7 +17,7 @@ from django.views.decorators.cache import never_cache
 
 from apps.accounts.login_control import LoginAccessService
 from apps.accounts.models import ActivePortalSession, User, UserDeactivationSchedule
-from apps.academics.models import CourseOffering, FacultyAssignment
+from apps.academics.models import CourseOffering, FacultyAssignment, Term
 from apps.academics.services import AcademicGovernanceService
 from apps.core.decorators import portal_required, permission_required
 from apps.core.services.features import FeatureSettingsService
@@ -391,10 +392,39 @@ def assignment_acceptance_summary(request, reporting, *, now=None):
     }
 
 
-def _account_review_candidates(request, reporting):
-    year, term = academic_scope(request)
-    if not (year and term):
-        return None
+def _historical_open_load_filter(year, term, faculty_ids):
+    if not (
+        year.start_date and year.end_date and term.start_date and term.end_date
+        and term.tenant_id == year.tenant_id and term.academic_year_id == year.pk
+        and year.start_date <= term.start_date <= term.end_date <= year.end_date
+    ):
+        return Q(pk__in=[])
+
+    historical_terms = Term.objects.filter(
+        tenant_id=year.tenant_id,
+        academic_year__tenant_id=year.tenant_id,
+        start_date__gte=F("academic_year__start_date"),
+        end_date__lte=F("academic_year__end_date"),
+        start_date__lte=F("end_date"),
+        end_date__lt=term.start_date,
+    ).filter(end_date__lt=timezone.localdate()).filter(
+        Q(academic_year_id=year.pk, sequence_no__lt=term.sequence_no)
+        | Q(academic_year__end_date__lt=year.start_date)
+    )
+    authorized_loads = Q(pk__in=[])
+    for campus_id, user_ids in faculty_ids.items():
+        if user_ids:
+            authorized_loads |= Q(offering__campus_id=campus_id, faculty_user_id__in=user_ids)
+    return (
+        authorized_loads
+        & Q(offering__tenant_id=year.tenant_id, offering__term_id__in=historical_terms.values("pk"))
+        & Q(offering__academic_year_id=F("offering__term__academic_year_id"))
+        & (Q(tenant_id__isnull=True) | Q(tenant_id=F("offering__tenant_id")))
+        & (Q(campus_id__isnull=True) | Q(campus_id=F("offering__campus_id")))
+    )
+
+
+def _account_review_candidates(reporting, year, term, historical_filter):
     tenant_id = reporting["tenant_id"]
     other_responsibilities = UserRole.objects.filter(
         user_id=OuterRef("pk"), is_active=True, role__is_active=True,
@@ -414,7 +444,9 @@ def _account_review_candidates(request, reporting):
         user_id=OuterRef("pk"), status=UserDeactivationSchedule.Status.PENDING,
     )
     direct_admin_grants = LoginAccessService.direct_admin_grants(OuterRef("pk"))
-    continuing_load = LoginAccessService.continuing_assignments(OuterRef("pk")).exclude(offering__term_id=term.pk)
+    continuing_load = LoginAccessService.continuing_assignments(OuterRef("pk")).exclude(
+        historical_filter,
+    )
     # Protection predicates only decide eligibility. No hidden role or load data is projected.
     return User.objects.filter(
         is_active=True, is_staff=False, is_superuser=False, login_disabled=False,
@@ -427,21 +459,19 @@ def _account_review_candidates(request, reporting):
 
 
 def faculty_account_review_summary(request, reporting):
-    candidates = _account_review_candidates(request, reporting)
-    rows = []
-    total = None
-    if candidates is not None:
-        faculty_ids = _report_faculty_ids(request, reporting)
-        all_ids = set()
-        for ids in faculty_ids.values():
-            all_ids.update(ids)
-        eligible_ids = set(candidates.filter(pk__in=all_ids).values_list("pk", flat=True))
-        total = len(eligible_ids)
-        rows = [
-            {**campus, "count": len(eligible_ids.intersection(faculty_ids[campus["id"]]))}
-            for campus in reporting["campuses"]
-        ]
-    return {"configured": candidates is not None, "campuses": rows, "total": total}
+    year, term = academic_scope(request)
+    if not (year and term):
+        return {"configured": False, "campuses": [], "total": None}
+    faculty_ids = _report_faculty_ids(request, reporting)
+    historical_filter = _historical_open_load_filter(year, term, faculty_ids)
+    candidates = _account_review_candidates(reporting, year, term, historical_filter)
+    all_ids = {user_id for ids in faculty_ids.values() for user_id in ids}
+    eligible_ids = set(candidates.filter(pk__in=all_ids).values_list("pk", flat=True))
+    rows = [
+        {**campus, "count": len(eligible_ids.intersection(faculty_ids[campus["id"]]))}
+        for campus in reporting["campuses"]
+    ]
+    return {"configured": True, "campuses": rows, "total": len(eligible_ids)}
 
 
 def _report_for_campus(reporting, campus_id):
@@ -461,19 +491,37 @@ def faculty_account_review_view(request, *, drawer=False):
     reporting = faculty_reporting_scope(request, account_review=True)
     if reporting is None:
         return HttpResponseForbidden("Faculty account review is unavailable in this scope.")
+    display_reporting = reporting
     if drawer:
-        reporting = _report_for_campus(reporting, request.GET.get("campus_id"))
-        if reporting is None:
+        display_reporting = _report_for_campus(reporting, request.GET.get("campus_id"))
+        if display_reporting is None:
             return HttpResponseForbidden("This campus is unavailable in this scope.")
-    candidates = _account_review_candidates(request, reporting)
+    year, term = academic_scope(request)
+    configured = bool(year and term)
     page = None
-    if candidates is not None:
+    if configured:
+        # Use the full authorized report scope for eligibility even when the
+        # drawer only displays one campus.
         faculty_ids = _report_faculty_ids(request, reporting)
+        historical_filter = _historical_open_load_filter(year, term, faculty_ids)
+        candidates = _account_review_candidates(reporting, year, term, historical_filter)
+        extra_fields = ()
+        if drawer:
+            authorized_history = LoginAccessService.continuing_assignments(OuterRef("pk")).filter(historical_filter)
+            historical_counts = authorized_history.filter(
+                offering__campus_id=display_reporting["campuses"][0]["id"],
+            ).order_by().values("faculty_user_id").annotate(total=Count("offering_id", distinct=True)).values("total")
+            candidates = candidates.annotate(
+                historical_open_count=Coalesce(Subquery(historical_counts), 0),
+                has_historical_open_load=Exists(authorized_history),
+                current_load_count=Value(0),  # Current loads already disqualify candidates.
+            )
+            extra_fields = ("historical_open_count", "has_historical_open_load", "current_load_count")
         rows = [
             candidates.filter(pk__in=faculty_ids[campus["id"]]).order_by().annotate(
                 campus_code=Value(campus["code"]),
-            ).values("pk", "campus_code", "first_name", "middle_name", "last_name", "username", "email")
-            for campus in reporting["campuses"]
+            ).values("pk", "campus_code", "first_name", "middle_name", "last_name", "username", "email", *extra_fields)
+            for campus in display_reporting["campuses"]
         ]
         result = rows[0].union(*rows[1:], all=True) if len(rows) > 1 else rows[0]
         page = Paginator(result.order_by("campus_code", "last_name", "first_name", "pk"), 25).get_page(request.GET.get("page"))
@@ -484,13 +532,13 @@ def faculty_account_review_view(request, *, drawer=False):
         if not persisted_poll_scope_matches(request):
             return JsonResponse({"error": "scope_changed"}, status=409)
         return render(request, "admin_portal/_faculty_account_review_detail.html", {
-            "campus": reporting["campuses"][0], "page_obj": page,
-            "configured": candidates is not None,
+            "campus": display_reporting["campuses"][0], "page_obj": page,
+            "configured": configured,
         })
     from .views import _scope_context
     return render(request, "admin_portal/faculty_account_review.html", {
         **_scope_context(request), "reporting": reporting, "page_obj": page,
-        "configured": candidates is not None,
+        "configured": configured,
     })
 
 
