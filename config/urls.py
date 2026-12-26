@@ -3,7 +3,10 @@ from django.contrib import admin
 from django.conf.urls.static import static
 from django.urls import include, path
 
+from apps.assessment_checking.urls import portal_patterns, scan_api_patterns
+
 urlpatterns = [
+    path("api/scandesk/v1/", include((scan_api_patterns, "scandesk_api"))),
     path(f"{settings.DJANGO_ADMIN_PATH}/", admin.site.urls),
     path("", include("apps.accounts.urls")),
     path("", include("apps.admin_portal.urls")),
@@ -14,6 +17,8 @@ urlpatterns = [
     path("", include("apps.quitizz.urls")),
     path("", include("apps.departmental_exams.urls")),
     path("", include("apps.student_portal.urls")),
+    path("faculty/assessment-checking/", include((portal_patterns("FACULTY"), "assessment_checking_faculty"))),
+    path("admin-portal/assessment-checking/", include((portal_patterns("ADMIN"), "assessment_checking_admin"))),
 ]
 
 if settings.DEBUG:

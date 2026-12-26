@@ -1,0 +1,42 @@
+{% extends base_template %}
+{% block content %}
+<a href="{{ home_url }}">Back to Assessment Checking</a>
+<h1 class="h3">{{ assessment.title }}</h1>
+<p>{{ offering.course.code }} — {{ offering.section.name }} · {{ assessment.get_kind_display }} · {{ assessment.question_count }} questions</p>
+{% if request.is_secure %}<p><a href="scandesk/">Manage ScanDesk beta devices</a></p>{% endif %}
+{% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+<div class="row g-3 mb-3">
+  <div class="col-md-6"><form method="post" class="card card-body">{% csrf_token %}
+    <h2 class="h5">Add special / makeup sitting</h2>
+    <input type="hidden" name="action" value="special">
+    <label for="sitting-label">Sitting name</label><input name="text" id="sitting-label" maxlength="100" class="form-control mb-2" required>
+    <button class="btn btn-primary">Add sitting</button>
+  </form></div>
+  {% if assessment.kind == "STANDALONE" %}<div class="col-md-6"><form method="post" class="card card-body">{% csrf_token %}
+    <h2 class="h5">Register a new key version</h2>
+    <input type="hidden" name="action" value="amend">
+    <label for="key-answers">A–D answers, in order</label><input name="text" id="key-answers" class="form-control mb-2" required>
+    <button class="btn btn-primary">Save new version</button>
+  </form></div>{% endif %}
+</div>
+<form method="post" class="card card-body mb-3">{% csrf_token %}
+  <h2 class="h5">Issue answer sheet</h2>
+  {% if assessment.generation_revision_id %}<p>Prepare the personalized set assignments in Exam Builder before issuing sheets.</p>{% endif %}
+  <input type="hidden" name="action" value="issue">
+  <label for="sitting">Sitting</label><select id="sitting" name="sitting" class="form-select mb-2">{% for sitting in sittings %}<option value="{{ sitting.id }}">{{ sitting.label }}</option>{% endfor %}</select>
+  <label for="enrollment">Student</label><select id="enrollment" name="enrollment" class="form-select mb-2">{% for enrollment in enrollments %}<option value="{{ enrollment.id }}">{{ enrollment.student }}</option>{% endfor %}</select>
+  <button class="btn btn-primary" {% if not enrollments %}disabled{% endif %}>Issue Letter PDF</button>
+</form>
+<h2 class="h5">Issuance history</h2>
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Student / sitting</th><th>Attempt</th><th>Key</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+{% for issue in issues %}<tr>
+<td>{{ issue.student }}<br>{{ issue.sitting.label }}</td><td>{{ issue.attempt }}</td><td>{{ issue.answer_key.set_code }} v{{ issue.answer_key.version }}</td><td>{{ issue.get_status_display }}</td>
+<td>{% if issue.status != "SUPERSEDED" and not issue.replacement %}
+<form method="post" class="d-flex gap-2" >{% csrf_token %}
+<input type="hidden" name="sitting" value="{{ issue.sitting_id }}"><input type="hidden" name="enrollment" value="{{ issue.enrollment_id }}"><input type="hidden" name="issue" value="{{ issue.id }}">
+<input class="form-control" name="text" placeholder="Reason" maxlength="250" required aria-label="Reason">
+<button class="btn btn-outline-primary" name="action" value="replace">Reprint / replace</button>
+{% if issue.status == "ACTIVE" %}<button class="btn btn-outline-danger" name="action" value="void">Void</button>{% endif %}
+</form>{% endif %}</td></tr>{% empty %}<tr><td colspan="5">No issued sheets.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

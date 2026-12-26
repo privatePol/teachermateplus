@@ -6,6 +6,28 @@ from apps.core.services.permissions import PermissionService
 
 
 ADMIN_HELP_SECTIONS = [
+    {
+        "code": "assessment-checking",
+        "title": "Assessment Checking",
+        "topics": [{
+            "code": "assessment-checking-issuance",
+            "title": "Delegated assessment registration and issuance",
+            "permissions": ["assessment_checking.delegate"],
+            "purpose": "Register scoped assessments and issue unique Letter QR answer sheets for authorized offerings.",
+            "check_first": ["Enable Assessment Checking in Configurable Features for the selected tenant.",
+                            "Grant the delegated checking permission only to authorized operators. Verify campus and department scope.",
+                            "For generated exams, verify the current print release and prepared personalized set assignments.",
+                            "Use Queue results to recognize locally and synchronize results. Use Submit selected evidence only for a requested original image.",
+                            "After a same-revision print renewal for this campus, use the existing assessment.",
+                            "For approved beta use, open Manage ScanDesk beta devices inside the assessment over HTTPS. A scoped delegate can revoke registered devices on that assessment.",
+                            "If issuance reports a concurrent update, reload the assessment. Retry only if the student remains eligible.",
+                            "Issue one QR sheet per intended copy. Print once at actual size and complete the existing fields by hand. Midterm checking can remain manual."],
+            "actions": [{"name": "Register / issue", "does": "Registers the exact key and sitting and issues a student-specific PDF.",
+                         "when": "Use for authorized standalone and released examinations.",
+                         "avoid": "Keep issued QR sheets private and print at actual size. Reissue with a reason for each replacement.",
+                         "result": "Retains issuance history. The operation does not post grades."}],
+        }],
+    },
     {"code": "dashboard", "title": "Admin Dashboard",
      "topics": [{"code": "dashboard-overview", "title": "Scope and pending decisions",
                  "permissions": ["dashboard.read"],

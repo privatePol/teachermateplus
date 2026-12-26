@@ -1,0 +1,12 @@
+﻿{% extends base_template %}
+{% block content %}
+<h1 class="h3">Assessment Checking</h1>
+{% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+<form method="post" class="card card-body mb-3">{% csrf_token %}
+  <label for="qr" class="form-label">Verify a sheet QR</label>
+  <div class="input-group"><input id="qr" name="qr" class="form-control" required autocomplete="off"><button class="btn btn-primary">Verify</button></div>
+  {% if resolved %}<p class="mt-2 mb-0">{{ resolved.enrollment.student }} · {{ resolved.sitting.assessment }} · {{ resolved.sitting.label }} · Attempt {{ resolved.attempt }}</p>{% endif %}
+</form>
+<h2 class="h5">Course offerings</h2>
+<div class="list-group">{% for offering, url in offerings %}<a class="list-group-item list-group-item-action" href="{{ url }}">{{ offering.course.code }} — {{ offering.section.name }}</a>{% empty %}<p>No authorized open offerings.</p>{% endfor %}</div>
+{% endblock %}

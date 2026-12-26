@@ -1,3 +1,24 @@
+## NCBA Letter QR print design (Gate 5B.6B)
+
+- The Assessment Checking PDF stamps a four-module-quiet-zone QR on a versioned vector render of templates/departmental_exams/faculty/answer_sheet.html at Letter actual size. The included PDF asset retains the crest, blank fields and calibrated positions. Existing Exam Builder print routes are unchanged.
+- QR sheet issuance is optional for beta Midterm use. Issue a distinct copy through the service for each intended sheet. Physical photocopies and printer copy counts duplicate the same printed token. A reissue retires the previous token and preserves the bound answer key.
+
+## Assessment Checking eligibility at issuance (Gate 5B.4)
+
+- Within the existing issuance transaction, lock the offering, scoped enrollment and Student in that order. Read student eligibility from the locked row and hold both eligibility locks through issuance and audit. NOWAIT on the offering, enrollment and Student locks lets issuance release its locks when a competing change holds any of those rows. Known lock conflicts roll back issuance and allow an explicit retry.
+
+## Assessment Checking release and rollback rules (Gate 5B.2)
+
+- Registration retains its original print release. Issuance, reprints and makeup creation require a current print window for the same generated revision and campus. QR verification requires effective campus entitlement and a current revision and remains available after the print window closes. Revoking the campus entitlement blocks verification and new issuance while preserving historical records. A valid renewal reuses the existing assessment, keys and issuances.
+- The historical Standardized section-sets-v1 layout binds the single exact saved set for the offering. New paired section sets and Departmental course-level A/B retain their existing policies.
+- With academic records present, roll back the application by disabling the Assessment Checking feature for the affected tenants and restoring the prior compatible application version while retaining its tables, migrations and records. Plan backups and data reconciliation through a separate approved academic-data procedure. An empty installation can reverse the assessment migrations.
+
+## Assessment Checking foundation (2026-12-24)
+
+- The default-disabled Assessment Checking feature uses assigned permissions assessment_checking.manage_own and assessment_checking.delegate. The offering is the academic scope boundary; each operation validates current scope and faculty assignment or delegation.
+- Generated exams bind a current released revision and prepared personalized assignment. Departmental section-set revisions are incompatible and must be held for a separate policy gate. Standalone amendments create immutable versions, and special sittings retain prior results and issuance history.
+- Every physical issuance uses an authenticated opaque UUID token. Reissue retires the previous active token and preserves the exact bound key. PDF output uses fixed Letter geometry compatible with the frozen OMR profile. No scanner, recognition worker or Grade Book integration is provided by this gate.
+
 ## Faculty assignment analytics and advisory scope (2026-12-17)
 
 - Assignment analytics uses the selected campus and the tenant's configured year and term. Counts include primary and secondary loads and exclude archived offerings. Faculty snapshot links carry the exact authorized academic pair, campus and teaching department, which the destination verifies.
@@ -2334,3 +2355,28 @@ This is an uncommitted integration candidate based on production main 7c91313875
 - `GradingGovernanceService.create_correction_request` requires an actual authorized initiating administrator and captures that actor's encrypted action-time signature as SUBMIT evidence. Inactive-faculty eligibility remains; no faculty credential or consent is inferred. Registered credentials grant no filing authority.
 - PDF V3 identifies FACULTY CONCERNED separately and the administrative PETITIONER using captured evidence; unsigned historical petitions explicitly remain unsigned. Approver signatures remain in their seven-column table. No grade/approval computation was changed.
 - Existing grading.0037 is sufficient; no new migration or persistent migration application. Pending-approver delivery uses the existing durable outbox and needs the separately approved worker/runtime readiness gate.
+
+## Assessment Checking Gate 5C transport
+
+- The ScanDesk integration copy queues DPAPI-protected scans under the current Windows user and delivers verified 300 DPI Gray8 Letter PNG originals to the HTTPS API. Each device grant belongs to an authenticated operator and one assessment. Existing feature, portal, offering, campus and Departmental or Standardized release rules are rechecked. A receipt attests to durable image intake for that assessment. It carries no student, issued-sheet or answer-key binding. Recognition, reconciliation and posting are separate gates.
+- The server requires a dedicated absolute ASSESSMENT_SCAN_PRIVATE_ROOT outside the application and public roots, with service-account-only filesystem permissions. Configure TLS at the server or trusted proxy, request limits and private temporary storage before a pilot. Back up the receipt database and image volume together. Keep image storage and the additive migration in place when rolling back application code with evidence present.
+
+## Gate 5C-B local recognition
+
+- ScanDesk queues completed captures in the local Windows user profile. The separate worker consumes the cached assessment count, reads the protected original, and emits compact per-question observations. The worker package is pinned to the compiled ScanDesk release and includes the verified frozen engine, its imported baselines, runtime and layout. Credential and queue records remain protected by Windows DPAPI.
+- The default HTTPS path submits observations, evidence hashes and replacement identifiers to TMP. TMP authenticates the issuing QR, validates the current academic scope, and stores the original submission and its authoritative issue association. No answer key or score is sent to ScanDesk. Faculty review, scoring and official posting require separate authorization.
+- An optional IT-provisioned UNC evidence directory receives sealed originals using the current Windows identity. Domain ACLs, backup and Windows profile key recovery must be verified for the actual pilot. Selectively uploaded evidence uses the existing protected receipt endpoint. Do not enable the beta for campus load until concurrent latency is validated.
+
+## Gate 5C-B.3 dedicated intake
+
+- Inactive templates separate ScanDesk result and selected-evidence POST requests from regular Gunicorn workers. Dedicated production/staging sockets and app factories are environment-specific. Production-style application settings fail closed on regular WSGI/ASGI intake; offline ScanDesk retries retain immutable job identifiers. The protected intake still performs all existing academic scope, credential, checksum and receipt validation. Staging must establish the real TLS, socket ACL, resource caps, Nginx admission behavior and performance before any pilot. No new migrations.
+
+
+## Gate 5C-B.4.1 shared intake identity
+
+- ScanPage is the canonical immutable physical image identity, including root slot and replacement chain. Both authenticated endpoints serialize reservations by batch and enforce matching checksums and metadata. Recognition reruns retain the same page and issue with a distinct immutable, review-required result; physical replacements reserve new page IDs. Optional evidence can arrive later. ScanBatch and ScanReceipt are insert-only except one authorized storage timestamp finalization. Migration 0005 validates and backfills prior evidence before enabling compatible intake. Keep routes disabled during migration and application rollback, retaining schema and evidence. Manual checking and academic posting remain independent.
+
+
+## Gate 5C-B.4.3 complete academic replacement lineage
+
+- Recognition loads the complete canonical physical chains for the affected batch slots within the existing offering/batch transaction. All recognized pages, including fresh bindings, must be ordered by one immutable student, enrollment, sitting, key, personalized assignment and layout identity. Different issued copies must follow the authorized forward supersession chain, including skipped reissue attempts. Image-only gaps and arrival order cannot bypass this check. Inconsistent historical chains reject new recognition bindings for the affected slot; original records and exact committed acknowledgements remain preserved for authorized reconciliation. No new migration or change to selective evidence, ScanDesk or manual checking.

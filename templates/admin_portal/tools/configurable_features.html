@@ -698,6 +698,19 @@
     <h3 class="h5 mb-3" id="settings-assessment">Examinations and Assessments</h3>
     <div class="settings-card-grid">
   <div class="card border-0 shadow-sm settings-card is-collapsed">
+    <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-assessment-checking" aria-expanded="false" aria-controls="feature-card-assessment-checking">
+      <strong>Assessment Checking</strong><span class="toggle-indicator" aria-hidden="true">+</span>
+    </button>
+    <button class="settings-card-summary" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-assessment-checking" aria-expanded="false" aria-controls="feature-card-assessment-checking">
+      <span class="settings-card-summary-title">Assessment Checking</span><span class="settings-card-summary-text">Register assessments and issue controlled QR answer sheets.</span>
+    </button>
+    <div id="feature-card-assessment-checking" class="collapse"><div class="card-body"><div class="form-check form-switch">
+      {{ form.assessment_checking_enabled }}
+      <label class="form-check-label" for="{{ form.assessment_checking_enabled.id_for_label }}">{{ form.assessment_checking_enabled.label }}</label>
+      <div class="form-text">{{ form.assessment_checking_enabled.help_text }}</div>
+    </div></div></div>
+  </div>
+  <div class="card border-0 shadow-sm settings-card is-collapsed">
     <button class="card-header settings-card-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#feature-card-departmental-exams" aria-expanded="false" aria-controls="feature-card-departmental-exams">
       <strong>Departmental Exam Builder</strong><span class="toggle-indicator" aria-hidden="true">+</span>
     </button>

@@ -2,6 +2,31 @@ from __future__ import annotations
 
 
 FACULTY_HELP_SECTIONS = [
+    {
+        "code": "assessment-checking",
+        "title": "Assessment Checking",
+        "topics": [{
+            "code": "assessment-checking-issuance",
+            "title": "Register assessments and issue answer sheets",
+            "purpose": "Prepare standalone or released examination answer sheets for accepted teaching assignments.",
+            "check_first": ["Your administrator must enable Assessment Checking and grant the faculty checking permission.",
+                            "Choose an authorized offering and enter 1 to 75 standalone answers in order, or select a released generated exam.",
+                            "Prepare personalized assignments in Exam Builder for generated examinations.",
+                            "Use Queue results to recognize locally and synchronize results. Use Submit selected evidence only for a requested original image.",
+                            "After a same-revision print renewal for this campus, use the existing assessment.",
+                            "For approved beta use, open Manage ScanDesk beta devices inside the assessment over HTTPS. Pair ScanDesk and verify the assessment before you queue a completed 300 DPI batch.",
+                            "If issuance reports a concurrent update, reload the assessment. Retry only if the student remains eligible.",
+                            "Issue one QR sheet per intended copy. Print once at actual size and complete the existing fields by hand. Midterm checking can remain manual."],
+            "actions": [{"name": "Issue Letter PDF", "does": "Creates a unique sheet for a student and sitting.",
+                         "when": "Print the generated PDF at 100% actual size.",
+                         "avoid": "Do not photocopy an issued QR. Use Reprint / replace with a reason for a replacement or reprint.",
+                         "result": "The sheet binds its immutable answer key and exact sitting."},
+                        {"name": "New key version / special sitting", "does": "Creates separate historical records.",
+                         "when": "Register a standalone amended key or a makeup sitting.",
+                         "avoid": "Previously issued sheets keep their original key.",
+                         "result": "The new sitting or key version is available for subsequent issuances."}],
+        }],
+    },
     {'code': 'quitizz',
      'title': 'QuiTizz',
      'topics': [{'code': 'quitizz-author-host',

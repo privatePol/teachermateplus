@@ -47,6 +47,12 @@ class MenuService:
         quitizz_caps = None
         output = []
         for group in groups:
+            if group.code == "ASSESSMENT_CHECKING":
+                permission = "assessment_checking.delegate" if portal == "ADMIN" else "assessment_checking.manage_own"
+                if not campus_id or not FeatureSettingsService.is_assessment_checking_enabled(tenant_id=tenant_id) or not PermissionService.has_assigned_permission(
+                    user, permission, tenant_id=tenant_id, campus_id=campus_id
+                ):
+                    continue
             if group.code == "DEPARTMENTAL_EXAMS" and not FeatureSettingsService.is_departmental_exam_builder_enabled(tenant_id=tenant_id):
                 continue
             if group.code == "FACULTY_ATTENDANCE":

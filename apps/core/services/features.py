@@ -31,6 +31,7 @@ class FeatureSettingsService:
             return False
         return bool(SystemSettingService.get(cls.QUITIZZ_ENABLED_KEY, tenant_id=tenant_id, default=False))
 
+    ASSESSMENT_CHECKING_ENABLED_KEY = "FEATURE_ASSESSMENT_CHECKING_ENABLED"
     DEPARTMENTAL_EXAM_BUILDER_ENABLED_KEY = "FEATURE_DEPARTMENTAL_EXAM_BUILDER_ENABLED"
     DEPARTMENTAL_EXAM_STRUCTURED_LIFECYCLE_ENABLED_KEY = (
         "FEATURE_DEPARTMENTAL_EXAM_STRUCTURED_LIFECYCLE_ENABLED"
@@ -905,6 +906,12 @@ class FeatureSettingsService:
                 default=default,
             )
         )
+
+    @classmethod
+    def is_assessment_checking_enabled(cls, *, tenant_id: int | None) -> bool:
+        return tenant_id is not None and bool(SystemSettingService.get(
+            cls.ASSESSMENT_CHECKING_ENABLED_KEY, tenant_id=tenant_id, default=False,
+        ))
 
     @classmethod
     def is_departmental_exam_builder_enabled(cls, *, tenant_id: int | None, default: bool = False) -> bool:

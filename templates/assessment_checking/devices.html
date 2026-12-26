@@ -1,0 +1,29 @@
+{% extends base_template %}
+{% block content %}
+<h1 class="h3">ScanDesk beta · {{ assessment.title }}</h1>
+<p>Register this Windows workstation for this assessment. Enter the single-use code in ScanDesk within five minutes. Upload access lasts 12 hours and may be revoked here. Manual checking remains available.</p>
+{% if error %}<p class="alert alert-danger">{{ error }}</p>{% endif %}
+{% if pairing %}
+<label for="pairing">Single-use pairing code</label>
+<input id="pairing" class="form-control mb-3" readonly value="{{ pairing }}" autocomplete="off" spellcheck="false">
+{% endif %}
+<form method="post" class="mb-3">{% csrf_token %}
+  <label for="device-label">Workstation name</label>
+  <input id="device-label" name="label" maxlength="80" required>
+  <button type="submit" name="action" value="register" class="btn btn-primary">Generate pairing code</button>
+</form>
+<ul class="list-group">
+{% for device in devices %}
+<li class="list-group-item">
+  {{ device.label }} · {{ device.operator }} · expires {{ device.expires_at }}
+  {% if device.revoked_at %} · Revoked{% else %}
+  {% if device.activated_at %} · Registered{% else %} · Awaiting pairing{% endif %}
+  <form method="post" class="d-inline">{% csrf_token %}
+    <input type="hidden" name="device" value="{{ device.pk }}">
+    <button type="submit" name="action" value="revoke" class="btn btn-sm btn-outline-danger">Revoke</button>
+  </form>
+  {% endif %}
+</li>
+{% empty %}<li class="list-group-item">No device registrations</li>{% endfor %}
+</ul>
+{% endblock %}

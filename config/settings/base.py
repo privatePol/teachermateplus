@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     "apps.orientation_feedback.apps.OrientationFeedbackConfig",
     "apps.quitizz.apps.QuiTizzConfig",
     "apps.departmental_exams.apps.DepartmentalExamsConfig",
+    "apps.assessment_checking.apps.AssessmentCheckingConfig",
     "apps.student_portal.apps.StudentPortalConfig",
     "apps.admin_portal.apps.AdminPortalConfig",
     "apps.faculty_portal.apps.FacultyPortalConfig",
@@ -166,6 +167,10 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+ASSESSMENT_SCAN_PRIVATE_ROOT = os.getenv("ASSESSMENT_SCAN_PRIVATE_ROOT", "")
+SCANDESK_REQUIRE_DEDICATED_INTAKE = DJANGO_ENV == "production" or env_bool(
+    "SCANDESK_REQUIRE_DEDICATED_INTAKE", False,
+)
 
 CACHES = {
     "default": {

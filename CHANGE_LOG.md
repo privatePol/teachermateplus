@@ -1,3 +1,41 @@
+## 2026-12-26 - Assessment Checking Gate 5C-B.4.3
+
+- Validate academic sheet identity across every recognized page in the full physical replacement chain, including intervening image-only pages and out-of-order recognition. Exact sheet bindings and authorized forward reissue lineage remain valid; incompatible students, sittings, keys or issuance chains are rejected atomically. Same-page reruns retain their exact original binding. No schema change.
+
+## 2026-12-26 - Assessment Checking Gate 5C-B.4.1 integrity remediation
+
+- Both intake paths reserve a common immutable physical page identity (batch, sequence, predecessor, image checksum and size) under the existing batch lock. Database constraints prevent duplicate roots, page IDs and forks. Selective evidence may arrive before or after results without requiring predecessor image files. A new recognition result on the same physical page is retained as a separate review-required rerun of the original result; its QR binding and physical metadata must agree. Batch and receipt mutations/deletions are rejected; the locked evidence finalization service can set the initially null storage timestamp once. Existing authorization and grading workflows continue.
+
+## 2026-12-26 - Assessment Checking Gate 5C-B.3
+
+- Prepared inactive dedicated ScanDesk intake socket/service and Nginx templates. Production-style application settings require canonical intake through the restricted WSGI entry point. Existing scoped authorization, receipts and manual grading are preserved. The integration copy honors bounded Retry-After hints. No operational activation.
+
+## 2026-12-25 - Assessment Checking Gate 5C-B
+
+- Added local ScanDesk OMR and immutable recognition result intake. The integration copy uses a verified copy of v1.4.2 and synchronizes structured results first. Selected originals remain available through authorized evidence upload. Existing manual checking and grading workflows continue.
+
+## 2026-12-25 - Assessment Checking Gate 5C
+
+- Added browser-approved ScanDesk device registration, revocation and scoped HTTPS uploads for the existing default-disabled Assessment Checking beta. Private original PNGs receive stable per-page acknowledgements and retain replacement history. Manual checking remains available.
+
+## 2026-12-25 - NCBA QR Letter answer sheet (Gate 5B.6B)
+
+- Restored the original blank NCBA Letter format and added only the upper-right QR. All 75 rows remain visible and existing fields remain blank. Assessment Checking issuance remains optional for manually checked exams.
+
+## 2026-12-24 - Assessment Checking Gate 5B.4
+
+- Serialize answer-sheet issuance against student eligibility changes and enrollment moves. Return a retry message for lock conflicts and roll back partial reissues.
+
+## 2026-12-24 - Assessment Checking Gate 5B.2
+
+- Reuse assessments after same-revision campus print renewals. Apply campus revocation to QR verification and issuance, and accept exact saved single-section sets for historical Standardized exams.
+- Guard answer keys and sheet history against ORM overwrites and block the initial assessment migration rollback while academic records exist.
+
+## 2026-12-24 - Assessment Checking foundation (Gate 5B)
+
+- Added tenant-configured assessment registration, standalone versioned keys, exact generated set bindings, regular and special sittings, and controlled QR sheet issuance.
+- Added scoped faculty and delegated admin navigation and Letter PDFs preserving the frozen OMR geometry. Existing non-QR print routes and the exam generator are unchanged.
+
 ## 2026-12-17 - Faculty assignment analytics and deactivation review
 
 - Count faculty assignments once in the configured academic year and term, with offering-based campus and department attribution and links to matching details.

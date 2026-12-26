@@ -4802,6 +4802,7 @@ def configurable_features_settings_view(request):
     current_student_academic_intervention_tracking_enabled = (
         FeatureSettingsService.is_student_academic_intervention_tracking_enabled(tenant_id=tenant_id, default=False)
     )
+    current_assessment_checking_enabled = FeatureSettingsService.is_assessment_checking_enabled(tenant_id=tenant_id)
     current_departmental_exam_builder_enabled = FeatureSettingsService.is_departmental_exam_builder_enabled(
         tenant_id=tenant_id, default=False
     )
@@ -4829,6 +4830,7 @@ def configurable_features_settings_view(request):
         initial={
             "faculty_attendance_enabled": current_faculty_attendance_enabled,
             "faculty_attendance_faculty_visibility_enabled": current_faculty_attendance_faculty_visibility_enabled,
+            "assessment_checking_enabled": current_assessment_checking_enabled,
             "departmental_exam_builder_enabled": current_departmental_exam_builder_enabled,
             "contribution_deadline_reminder_enabled": current_contribution_deadline_reminder_enabled,
             "departmental_exam_structured_lifecycle_enabled": (
@@ -4996,6 +4998,13 @@ def configurable_features_settings_view(request):
         SystemSettingService.set(
             FeatureSettingsService.FACULTY_ATTENDANCE_FACULTY_VISIBILITY_ENABLED_KEY,
             bool(form.cleaned_data["faculty_attendance_faculty_visibility_enabled"]),
+            tenant_id=tenant_id,
+            value_type="BOOL",
+            is_active=True,
+        )
+        SystemSettingService.set(
+            FeatureSettingsService.ASSESSMENT_CHECKING_ENABLED_KEY,
+            bool(form.cleaned_data["assessment_checking_enabled"]),
             tenant_id=tenant_id,
             value_type="BOOL",
             is_active=True,
@@ -5555,6 +5564,7 @@ def configurable_features_settings_view(request):
             tenant=tenant_id,
             campus=getattr(request, "scope", {}).get("campus_id"),
             before_data={
+                "assessment_checking_enabled": current_assessment_checking_enabled,
                 "departmental_exam_builder_enabled": current_departmental_exam_builder_enabled,
                 "contribution_deadline_reminder_enabled": current_contribution_deadline_reminder_enabled,
                 "departmental_exam_structured_lifecycle_enabled": (
@@ -5633,6 +5643,7 @@ def configurable_features_settings_view(request):
                 "sis_periodic_grades_api_enabled": current_sis_periodic_grades_api_enabled,
             },
             after_data={
+                "assessment_checking_enabled": bool(form.cleaned_data["assessment_checking_enabled"]),
                 "departmental_exam_builder_enabled": bool(form.cleaned_data["departmental_exam_builder_enabled"]),
                 "contribution_deadline_reminder_enabled": bool(form.cleaned_data["contribution_deadline_reminder_enabled"]),
                 "departmental_exam_structured_lifecycle_enabled": bool(

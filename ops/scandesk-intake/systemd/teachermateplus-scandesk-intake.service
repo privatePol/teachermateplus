@@ -1,0 +1,31 @@
+[Unit]
+Description=TeacherMate+ production dedicated ScanDesk intake
+Requires=teachermateplus-scandesk-intake.socket
+After=network.target teachermateplus-scandesk-intake.socket
+
+[Service]
+Type=simple
+User=teachermateplus
+Group=teachermateplus
+WorkingDirectory=/opt/teachermateplus
+EnvironmentFile=/etc/teachermateplus/teachermateplus.env
+Environment=DJANGO_ENV=production QUITIZZ_DEPLOYMENT=production
+Sockets=teachermateplus-scandesk-intake.socket
+ExecStart=/opt/teachermateplus/.venv/bin/gunicorn --bind fd://3 --workers 2 --worker-class sync --timeout 45 --graceful-timeout 30 --backlog 8 --access-logfile - --error-logfile - --access-logformat 'id=%%({x-request-id}i)s status=%%(s)s duration_us=%%(D)s pid=%%(p)s' 'config.scandesk_wsgi:production()'
+CPUAccounting=yes
+CPUQuota=200%
+CPUWeight=50
+MemoryAccounting=yes
+MemoryHigh=1536M
+MemoryMax=2G
+TasksMax=64
+UMask=0077
+PrivateTmp=yes
+NoNewPrivileges=yes
+KillMode=mixed
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

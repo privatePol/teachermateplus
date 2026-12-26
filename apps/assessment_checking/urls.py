@@ -1,0 +1,20 @@
+from django.urls import path
+
+from . import scan_results, scan_views, views
+
+
+def portal_patterns(portal):
+    return [
+        path("", views.index, {"portal": portal}, name="index"),
+        path("offering/<int:offering_id>/", views.offering_view, {"portal": portal}, name="offering"),
+        path("assessment/<int:assessment_id>/", views.detail, {"portal": portal}, name="detail"),
+        path("assessment/<int:assessment_id>/scandesk/", scan_views.devices, {"portal": portal}, name="devices"),
+    ]
+
+
+scan_api_patterns = [
+    path("activate/", scan_views.activate, name="activate"),
+    path("status/", scan_views.status, name="status"),
+    path("batches/<uuid:batch_id>/results/", scan_results.submit, name="results"),
+    path("batches/<uuid:batch_id>/pages/<uuid:page_id>/", scan_views.upload, name="upload"),
+]

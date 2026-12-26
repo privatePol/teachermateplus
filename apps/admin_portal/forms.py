@@ -3454,6 +3454,11 @@ class ConfigurableFeatureSettingForm(forms.Form):
         label="Show My Attendance to faculty",
         help_text="Requires the master Faculty Attendance switch and the faculty's own scoped permission. It does not affect authorized checker work.",
     )
+    assessment_checking_enabled = forms.BooleanField(
+        required=False,
+        label="Enable Assessment Checking",
+        help_text="Allows authorized faculty and exam administrators to register assessments and issue QR answer sheets.",
+    )
     departmental_exam_builder_enabled = forms.BooleanField(
         required=False,
         label="Enable Departmental Exam Builder",
