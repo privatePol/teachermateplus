@@ -1,0 +1,26 @@
+{% extends base_template %}
+{% block content %}
+<a href="{{ assessment_url }}">Back to assessment</a>
+<h1 class="h3">{{ assessment.title }} review</h1>
+<p>Automated recognition can contain errors. Faculty must verify responses and all displayed scores are provisional.</p>
+<form method="get" class="row g-2 mb-3">
+  <div class="col-sm-5"><label for="student">Student number or surname</label><input class="form-control" id="student" name="student" value="{{ search }}" maxlength="64"></div>
+  <div class="col-sm-4"><label for="status">Status</label><select id="status" name="status" class="form-select"><option value="">All statuses</option>{% for code, label in filters.items %}<option value="{{ code }}"{% if status == code %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  <div class="col-sm-auto align-self-end"><button class="btn btn-primary">Filter</button></div>
+</form>
+<p>{% for label, total in progress %}{{ label }} {{ total }}{% if not forloop.last %} ? {% endif %}{% endfor %}</p>
+<p>{{ page.paginator.count }} matching results</p>
+<div class="table-responsive"><table class="table align-middle">
+<thead><tr><th>Student</th><th>Sitting / set</th><th>Review status</th><th>Provisional score</th><th></th></tr></thead>
+<tbody>{% for result, label, unresolved, score, url in rows %}
+<tr><td>{{ result.issue.student }}</td><td>{{ result.issue.sitting.label }} / {{ result.issue.answer_key.set_code|default:"Standalone" }}</td>
+<td>{{ label }}{% if unresolved %} · {{ unresolved }} unresolved{% endif %}</td>
+<td>{% if score != None %}{{ score }} / {{ assessment.question_count }}{% else %}Pending{% endif %}</td>
+<td><a href="{{ url }}">Open result</a></td></tr>
+{% empty %}<tr><td colspan="5">No results match these filters.</td></tr>{% endfor %}</tbody></table></div>
+<nav aria-label="Results pages">
+{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}&amp;status={{ status|urlencode }}&amp;student={{ search|urlencode }}">Previous page</a>{% endif %}
+<span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+{% if page.has_next %}<a href="?page={{ page.next_page_number }}&amp;status={{ status|urlencode }}&amp;student={{ search|urlencode }}">Next page</a>{% endif %}
+</nav>
+{% endblock %}

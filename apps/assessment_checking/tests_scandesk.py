@@ -291,7 +291,7 @@ class ScanMigrationTests(TransactionTestCase):
                                  for row in captured.captured_queries))
             self.assertTrue(tables <= set(connection.introspection.table_names()))
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0005_scan_page_identity")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0006_scan_review_revision")])
 
 
 @skipUnlessDBFeature("has_select_for_update")

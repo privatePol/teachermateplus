@@ -309,6 +309,17 @@ class CheckingTests(Stage4TestCase):
         self.assertEqual(result.personalized_assignment.set_code, result.answer_key.set_code)
         self.assertEqual(result.answer_key.generated_set.generation_revision, self.revision)
         self.assertEqual(result.answer_key.answers, ["A"] * 50)
+        # Central scoring consumes the exact key of this issued set.
+        from copy import copy
+        from types import SimpleNamespace
+        from . import review
+        capture = SimpleNamespace(issue=result, payload={"count": 50, "marks": "As" * 50},
+                                  held=False, review_number=None)
+        self.assertEqual(review.summary(capture, assessment)[-1], 50)
+        capture.issue = copy(result)
+        capture.issue.answer_key = assessment.keys.exclude(pk=result.answer_key_id).get()
+        with self.assertRaises(review.ReviewConflict):
+            review.key_answers(capture, assessment)
         with self.assertRaises(ValidationError):
             services.amend_key(self.faculty, assessment.id, portal="FACULTY", answers="C"*50)
         self.assertEqual(self.revision.generated_sets.count(), 2)
@@ -706,4 +717,4 @@ class CheckingMigrationTests(TransactionTestCase):
             self.assertTrue(self.tables <= set(connection.introspection.table_names()))
             self.assertEqual(AnswerSheetIssue.objects.get(pk=issue.pk).answer_key.answers, ["B"])
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0005_scan_page_identity")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0006_scan_review_revision")])

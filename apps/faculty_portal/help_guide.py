@@ -13,6 +13,8 @@ FACULTY_HELP_SECTIONS = [
                             "Choose an authorized offering and enter 1 to 75 standalone answers in order, or select a released generated exam.",
                             "Prepare personalized assignments in Exam Builder for generated examinations.",
                             "Use Queue results to recognize locally and synchronize results. Use Submit selected evidence only for a requested original image.",
+                            "Open Review ScanDesk results to verify recognized responses and save a reason for each review revision.",
+                            "Scores are provisional. Confirmed blank and multiple-mark responses earn zero. Verify ambiguous marks against the sheet or authorized evidence, and leave unverified responses unresolved.",
                             "After a same-revision print renewal for this campus, use the existing assessment.",
                             "For approved beta use, open Manage ScanDesk beta devices inside the assessment over HTTPS. Pair ScanDesk and verify the assessment before you queue a completed 300 DPI batch.",
                             "If issuance reports a concurrent update, reload the assessment. Retry only if the student remains eligible.",

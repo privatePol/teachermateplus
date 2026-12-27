@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import scan_results, scan_views, views
+from . import review_views, scan_results, scan_views, views
 
 
 def portal_patterns(portal):
@@ -8,6 +8,11 @@ def portal_patterns(portal):
         path("", views.index, {"portal": portal}, name="index"),
         path("offering/<int:offering_id>/", views.offering_view, {"portal": portal}, name="offering"),
         path("assessment/<int:assessment_id>/", views.detail, {"portal": portal}, name="detail"),
+        path("assessment/<int:assessment_id>/review/", review_views.workspace, {"portal": portal}, name="review_workspace"),
+        path("assessment/<int:assessment_id>/review/<uuid:result_id>/", review_views.result_detail,
+             {"portal": portal}, name="review_result"),
+        path("assessment/<int:assessment_id>/review/<uuid:result_id>/evidence/", review_views.evidence,
+             {"portal": portal}, name="review_evidence"),
         path("assessment/<int:assessment_id>/scandesk/", scan_views.devices, {"portal": portal}, name="devices"),
     ]
 

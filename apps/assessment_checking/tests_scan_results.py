@@ -555,4 +555,4 @@ class ScanResultMigrationTests(stage4_test_support.Stage4TransactionTestCase):
                                  for query in captured.captured_queries))
             self.assertEqual(ScanResult.objects.get(pk=result.pk).payload, payload)
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0005_scan_page_identity")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0006_scan_review_revision")])

@@ -1,3 +1,11 @@
+## 2026-12-27 - Gate 5D.1 Academic exception resolution
+
+- Faculty and scoped delegates can confirm blanks and multiple marks for zero points and resolve ambiguous marks to a verified answer or either disposition. Unresolved responses still hold review completion.
+
+## 2026-12-27 - Gate 5D Assessment Checking review
+
+- Added scoped review of ScanDesk results, optional private evidence retrieval and append-only faculty review revisions. TMP computes provisional scores from the exact issued key and active item count. Ambiguous, blank and multiple responses remain unresolved without a verified single answer. Duplicate and superseded captures are held.
+
 ## 2026-12-27 - ScanDesk management socket isolation
 
 - Disable the Gunicorn management socket on both dedicated intake services to prevent collisions with the regular Gunicorn service.

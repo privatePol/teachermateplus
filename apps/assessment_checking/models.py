@@ -163,3 +163,19 @@ class ScanResult(ImmutableRecord):
 
     class Meta(ImmutableRecord.Meta):
         indexes = [models.Index(fields=["batch", "sequence"], name="ac_result_batch_slot")]
+
+
+class ScanReviewRevision(ImmutableRecord):
+    """Faculty-confirmed observations, retained separately from recognition."""
+
+    result = models.ForeignKey(ScanResult, on_delete=models.PROTECT, related_name="review_revisions")
+    number = models.PositiveIntegerField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    reason = models.CharField(max_length=250)
+    answers = models.CharField(max_length=75)
+    unresolved_count = models.PositiveSmallIntegerField()
+
+    class Meta(ImmutableRecord.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["result", "number"], name="uq_ac_scan_review_revision"),
+        ]
