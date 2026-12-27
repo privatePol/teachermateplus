@@ -117,6 +117,7 @@ class InactiveTemplateTests(SimpleTestCase):
             self.assertIn("--workers 2 --worker-class sync", command)
             self.assertNotRegex(command, r"(?:^|\s)(?:--bind(?:=|\s|$)|-b\S*)")
             self.assertNotIn("fd://", command)
+            self.assertIn("--no-control-socket", command.split())
             self.assertIn("CPUQuota=200%", service)
             self.assertIn("MemoryHigh=1536M", service)
             self.assertIn("MemoryMax=2G", service)

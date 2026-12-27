@@ -1,3 +1,7 @@
+## 2026-12-27 - ScanDesk management socket isolation
+
+- Disable the Gunicorn management socket on both dedicated intake services to prevent collisions with the regular Gunicorn service.
+
 ## 2026-12-27 - ScanDesk Gunicorn socket activation correction
 
 - Removed the explicit descriptor binding from both dedicated service templates. Gunicorn 26.0.0 receives its listener through systemd socket activation.

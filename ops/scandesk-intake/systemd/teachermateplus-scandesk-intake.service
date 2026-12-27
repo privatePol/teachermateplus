@@ -11,7 +11,7 @@ WorkingDirectory=/opt/teachermateplus
 EnvironmentFile=/etc/teachermateplus/teachermateplus.env
 Environment=DJANGO_ENV=production QUITIZZ_DEPLOYMENT=production
 Sockets=teachermateplus-scandesk-intake.socket
-ExecStart=/opt/teachermateplus/.venv/bin/gunicorn --workers 2 --worker-class sync --timeout 45 --graceful-timeout 30 --backlog 8 --access-logfile - --error-logfile - --access-logformat 'id=%%({x-request-id}i)s status=%%(s)s duration_us=%%(D)s pid=%%(p)s' 'config.scandesk_wsgi:production()'
+ExecStart=/opt/teachermateplus/.venv/bin/gunicorn --no-control-socket --workers 2 --worker-class sync --timeout 45 --graceful-timeout 30 --backlog 8 --access-logfile - --error-logfile - --access-logformat 'id=%%({x-request-id}i)s status=%%(s)s duration_us=%%(D)s pid=%%(p)s' 'config.scandesk_wsgi:production()'
 CPUAccounting=yes
 CPUQuota=200%
 CPUWeight=50

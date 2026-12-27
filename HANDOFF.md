@@ -1,3 +1,9 @@
+## 2026-12-27 - Gate 5C-B.11.2F management socket isolation
+
+- Added `--no-control-socket` to both dedicated ScanDesk Gunicorn service templates. The systemd application sockets, Nginx routing and service limits are preserved. Updated the gateway test, intake README, change log and project context.
+- Focused config and gateway tests passed 6/6. Django check and migration consistency passed. No migration required. Local changes remain unstaged on feat/assessment-checking-integration at 5da444b865ef888e6d37f8149ad8c9272817d9da.
+- Next authorized staging gate: verify the regular management endpoint after the old intake service stops and recover it separately if needed. Verify the corrected dedicated process opens only the inherited application listener. No operational changes were made in this gate.
+
 ## 2026-12-27 - Gate 5C-B.11.2B Gunicorn socket activation correction
 
 - Removed the explicit descriptor bind from the production and staging ScanDesk intake service templates under `ops/scandesk-intake/systemd/`. Gunicorn 26.0.0 now receives the listener through systemd activation alone. The socket units, Nginx routes, worker settings and security controls are unchanged.
