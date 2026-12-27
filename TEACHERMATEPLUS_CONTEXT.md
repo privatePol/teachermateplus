@@ -2369,7 +2369,7 @@ This is an uncommitted integration candidate based on production main 7c91313875
 
 ## Gate 5C-B.3 dedicated intake
 
-- Inactive templates separate ScanDesk result and selected-evidence POST requests from regular Gunicorn workers. Dedicated production/staging sockets and app factories are environment-specific. Production-style application settings fail closed on regular WSGI/ASGI intake; offline ScanDesk retries retain immutable job identifiers. The protected intake still performs all existing academic scope, credential, checksum and receipt validation. Staging must establish the real TLS, socket ACL, resource caps, Nginx admission behavior and performance before any pilot. No new migrations.
+- Inactive templates separate ScanDesk result and selected-evidence POST requests from regular Gunicorn workers. Dedicated production/staging sockets and app factories are environment-specific. Gunicorn 26.0.0 receives one inherited Unix listener from systemd. The dedicated unit commands omit explicit bind arguments to avoid processing the inherited descriptor twice. Production-style application settings fail closed on regular WSGI/ASGI intake; offline ScanDesk retries retain immutable job identifiers. The protected intake still performs all existing academic scope, credential, checksum and receipt validation. Staging must establish the real TLS, socket ACL, resource caps, Nginx admission behavior and performance before any pilot. No new migrations.
 
 
 ## Gate 5C-B.4.1 shared intake identity

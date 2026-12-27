@@ -99,7 +99,13 @@ class InactiveTemplateTests(SimpleTestCase):
             listener.read_string(socket)
             self.assertEqual(unit["Service"]["Sockets"], f"{name}.socket")
             self.assertEqual(listener["Socket"]["Service"], f"{name}.service")
-            self.assertIn(f"ListenStream=/run/{name}.sock", socket)
+            self.assertEqual(unit["Unit"]["Requires"], f"{name}.socket")
+            self.assertIn(f"{name}.socket", unit["Unit"]["After"].split())
+            self.assertEqual(
+                [(key, value) for key, value in listener["Socket"].items() if key.startswith("listen")],
+                [("listenstream", f"/run/{name}.sock")],
+            )
+            self.assertEqual(listener["Socket"]["Accept"], "no")
             self.assertIn(f"SocketUser={user}", socket)
             self.assertIn("SocketMode=0660", socket)
             self.assertIn("SocketGroup=www-data", socket)
@@ -107,7 +113,10 @@ class InactiveTemplateTests(SimpleTestCase):
             self.assertIn(f"User={user}", service)
             self.assertIn(f"Group={user}", service)
             self.assertIn(f"config.scandesk_wsgi:{env}()", service)
-            self.assertIn("--bind fd://3 --workers 2 --worker-class sync", service)
+            command = unit["Service"]["ExecStart"]
+            self.assertIn("--workers 2 --worker-class sync", command)
+            self.assertNotRegex(command, r"(?:^|\s)(?:--bind(?:=|\s|$)|-b\S*)")
+            self.assertNotIn("fd://", command)
             self.assertIn("CPUQuota=200%", service)
             self.assertIn("MemoryHigh=1536M", service)
             self.assertIn("MemoryMax=2G", service)

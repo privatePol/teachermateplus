@@ -11,7 +11,7 @@ WorkingDirectory=/opt/teachermateplus_staging
 EnvironmentFile=/etc/teachermateplus_staging/teachermateplus_staging.env
 Environment=DJANGO_ENV=production QUITIZZ_DEPLOYMENT=staging
 Sockets=teachermateplus-staging-scandesk-intake.socket
-ExecStart=/opt/teachermateplus_staging/.venv/bin/gunicorn --bind fd://3 --workers 2 --worker-class sync --timeout 45 --graceful-timeout 30 --backlog 8 --access-logfile - --error-logfile - --access-logformat 'id=%%({x-request-id}i)s status=%%(s)s duration_us=%%(D)s pid=%%(p)s' 'config.scandesk_wsgi:staging()'
+ExecStart=/opt/teachermateplus_staging/.venv/bin/gunicorn --workers 2 --worker-class sync --timeout 45 --graceful-timeout 30 --backlog 8 --access-logfile - --error-logfile - --access-logformat 'id=%%({x-request-id}i)s status=%%(s)s duration_us=%%(D)s pid=%%(p)s' 'config.scandesk_wsgi:staging()'
 CPUAccounting=yes
 CPUQuota=200%
 CPUWeight=50

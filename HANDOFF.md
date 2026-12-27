@@ -1,3 +1,10 @@
+## 2026-12-27 - Gate 5C-B.11.2B Gunicorn socket activation correction
+
+- Removed the explicit descriptor bind from the production and staging ScanDesk intake service templates under `ops/scandesk-intake/systemd/`. Gunicorn 26.0.0 now receives the listener through systemd activation alone. The socket units, Nginx routes, worker settings and security controls are unchanged.
+- Updated `apps/assessment_checking/tests_intake_gateway.py`, `ops/scandesk-intake/README.md`, `CHANGE_LOG.md`, `TEACHERMATEPLUS_CONTEXT.md` and this handoff. The local config and gateway suite passed 6/6. Django system check, migration consistency and Git whitespace checks passed. No migrations are required or applied.
+- Branch `feat/assessment-checking-integration`, HEAD `f12c39b7a8c22860c39d6ac907730bce979e262e`. Initially clean. Final status is seven unstaged modifications. No server connection to staging or production, commits, pushes, deployments or restarts.
+- In the separately authorized staging gate, check effective Gunicorn settings and activate through the paired socket. Verify one inherited Unix listener, no TCP listener, working dedicated intake and no regular-pool fallback when intake is unavailable. Native Linux activation and representative staging performance remain pending.
+
 ## 2026-12-26 - Gate 5C-B.6 local integration checkpoint
 
 - Scope is the approved Assessment Checking and ScanDesk server integration, migrations 0001-0005, inactive intake templates, tests and documentation. ScanDesk and frozen OMR v1.4.2 remain in their separate directories. The checkpoint retains the default-disabled feature and manual Midterm checking.
