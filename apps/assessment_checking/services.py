@@ -315,6 +315,16 @@ def add_special_sitting(actor, assessment_id, *, portal, label):
     return sitting
 
 
+def eligible_enrollments(offering):
+    return Enrollment.objects.filter(
+        course_offering=offering, tenant_id=offering.tenant_id, campus_id=offering.campus_id,
+        academic_year_id=offering.academic_year_id, term_id=offering.term_id,
+        is_active=True, enrollment_status=Enrollment.Status.ACTIVE,
+        student__tenant_id=offering.tenant_id, student__campus_id=offering.campus_id,
+        student__is_active=True, student__status=Student.Status.ACTIVE,
+    )
+
+
 def _eligible_enrollment(offering, enrollment_id):
     # Lock in offering -> enrollment -> student order. Separate point reads
     # avoid optimizer-dependent lock order from an enrollment/student join.

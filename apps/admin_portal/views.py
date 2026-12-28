@@ -174,6 +174,7 @@ from apps.enrollment.models import ClassListChangeRequest, Enrollment, Enrollmen
 from apps.enrollment.services import ClassListChangeRequestService, EnrollmentAdjustmentService, EnrollmentService
 from apps.faculty_portal.views import _build_summary_layout, _build_summary_row_values, _period_edit_state
 from apps.grading.models import (
+    lock_grading_terms,
     CorrectionApprovalRouteRule,
     CourseBaseValueOverride,
     CourseTemplateAssignment,
@@ -3929,55 +3930,57 @@ def active_grading_period_settings_view(request):
                 selected_term = active_form.cleaned_data["term"]
                 selected_period = active_form.cleaned_data.get("period")
                 auto_advance_enabled = active_form.cleaned_data.get("auto_advance_enabled", False)
-                current_setting = AcademicGovernanceService.resolve_active_grading_period(
-                    tenant_id=tenant_id,
-                    campus_id=selected_campus.id,
-                    term_id=selected_term.id,
-                    now=timezone.now(),
-                )
-                before = {
-                    "campus_code": selected_campus.code,
-                    "term_code": selected_term.code,
-                    "active_period_code": current_setting.period.code if current_setting else None,
-                    "auto_advance_enabled": AcademicGovernanceService.is_active_grading_period_auto_advance_enabled(
+                with transaction.atomic():
+                    lock_grading_terms({selected_term.pk})
+                    current_setting = AcademicGovernanceService.resolve_active_grading_period(
                         tenant_id=tenant_id,
-                        default=True,
-                    ),
-                }
-                AcademicGovernanceService.set_active_grading_period_auto_advance_enabled(
-                    tenant_id=tenant_id,
-                    enabled=auto_advance_enabled,
-                )
-                setting = AcademicGovernanceService.set_active_grading_period(
-                    tenant_id=tenant_id,
-                    campus=selected_campus,
-                    term=selected_term,
-                    period=selected_period,
-                    actor=request.user,
-                    remarks=active_form.cleaned_data.get("remarks"),
-                    auto_advanced_from_deadline=False,
-                )
-                after = {
-                    "campus_code": selected_campus.code,
-                    "term_code": selected_term.code,
-                    "active_period_code": setting.period.code if setting else None,
-                    "auto_advance_enabled": auto_advance_enabled,
-                }
-                AuditService.log_event(
-                    action="UPDATE_SYSTEM_SETTING",
-                    portal="ADMIN",
-                    entity_type="ActiveGradingPeriodSetting",
-                    entity_id=f"tenant:{tenant_id}:campus:{selected_campus.id}:term:{selected_term.id}",
-                    actor=request.user,
-                    tenant=tenant_id,
-                    campus=selected_campus.id,
-                    before_data=before,
-                    after_data=after,
-                    metadata={
-                        "setting_keys": [AcademicGovernanceService.ACTIVE_GRADING_PERIOD_AUTO_ADVANCE_KEY],
-                    },
-                    request=request,
-                )
+                        campus_id=selected_campus.id,
+                        term_id=selected_term.id,
+                        now=timezone.now(),
+                    )
+                    before = {
+                        "campus_code": selected_campus.code,
+                        "term_code": selected_term.code,
+                        "active_period_code": current_setting.period.code if current_setting else None,
+                        "auto_advance_enabled": AcademicGovernanceService.is_active_grading_period_auto_advance_enabled(
+                            tenant_id=tenant_id,
+                            default=True,
+                        ),
+                    }
+                    AcademicGovernanceService.set_active_grading_period_auto_advance_enabled(
+                        tenant_id=tenant_id,
+                        enabled=auto_advance_enabled,
+                    )
+                    setting = AcademicGovernanceService.set_active_grading_period(
+                        tenant_id=tenant_id,
+                        campus=selected_campus,
+                        term=selected_term,
+                        period=selected_period,
+                        actor=request.user,
+                        remarks=active_form.cleaned_data.get("remarks"),
+                        auto_advanced_from_deadline=False,
+                    )
+                    after = {
+                        "campus_code": selected_campus.code,
+                        "term_code": selected_term.code,
+                        "active_period_code": setting.period.code if setting else None,
+                        "auto_advance_enabled": auto_advance_enabled,
+                    }
+                    AuditService.log_event(
+                        action="UPDATE_SYSTEM_SETTING",
+                        portal="ADMIN",
+                        entity_type="ActiveGradingPeriodSetting",
+                        entity_id=f"tenant:{tenant_id}:campus:{selected_campus.id}:term:{selected_term.id}",
+                        actor=request.user,
+                        tenant=tenant_id,
+                        campus=selected_campus.id,
+                        before_data=before,
+                        after_data=after,
+                        metadata={
+                            "setting_keys": [AcademicGovernanceService.ACTIVE_GRADING_PERIOD_AUTO_ADVANCE_KEY],
+                        },
+                        request=request,
+                    )
                 if setting:
                     messages.success(
                         request,
@@ -3999,34 +4002,36 @@ def active_grading_period_settings_view(request):
                 period_row = period_form.save(commit=False)
                 period_row.tenant_id = tenant_id
                 period_row.term = selected_term
-                duplicate_exists = TenantTermGradingPeriod.objects.filter(
-                    tenant_id=tenant_id,
-                    term=selected_term,
-                    code__iexact=period_row.code,
-                ).exclude(id=period_row.id).exists()
-                if duplicate_exists:
-                    period_form.add_error("code", "This period code already exists for the selected term.")
-                else:
-                    period_row.save()
-                    AuditService.log_event(
-                        action="CREATE",
-                        portal="ADMIN",
-                        entity_type="TenantTermGradingPeriod",
-                        entity_id=period_row.id,
-                        actor=request.user,
-                        tenant=tenant_id,
-                        campus=selected_campus.id if selected_campus else None,
-                        after_data=model_before_after(period_row),
-                        request=request,
-                    )
-                    messages.success(
-                        request,
-                        f"Grading period {period_row.name} ({period_row.code}) added for {selected_term.code}.",
-                    )
-                    redirect_params = {"term_id": selected_term.id}
-                    if selected_campus:
-                        redirect_params["campus_id"] = selected_campus.id
-                    return redirect(f"{reverse('admin_portal:active_grading_period_settings')}?{urlencode(redirect_params)}")
+                with transaction.atomic():
+                    lock_grading_terms({selected_term.pk})
+                    duplicate_exists = TenantTermGradingPeriod.objects.filter(
+                        tenant_id=tenant_id,
+                        term=selected_term,
+                        code__iexact=period_row.code,
+                    ).exclude(id=period_row.id).exists()
+                    if duplicate_exists:
+                        period_form.add_error("code", "This period code already exists for the selected term.")
+                    else:
+                        period_row.save()
+                        AuditService.log_event(
+                            action="CREATE",
+                            portal="ADMIN",
+                            entity_type="TenantTermGradingPeriod",
+                            entity_id=period_row.id,
+                            actor=request.user,
+                            tenant=tenant_id,
+                            campus=selected_campus.id if selected_campus else None,
+                            after_data=model_before_after(period_row),
+                            request=request,
+                        )
+                        messages.success(
+                            request,
+                            f"Grading period {period_row.name} ({period_row.code}) added for {selected_term.code}.",
+                        )
+                        redirect_params = {"term_id": selected_term.id}
+                        if selected_campus:
+                            redirect_params["campus_id"] = selected_campus.id
+                        return redirect(f"{reverse('admin_portal:active_grading_period_settings')}?{urlencode(redirect_params)}")
         elif action == "seed_standard_periods":
             selected_term = term_queryset.filter(id=_safe_int(request.POST.get("selected_term_id"))).first()
             selected_campus = campus_queryset.filter(id=_safe_int(request.POST.get("selected_campus_id"))).first() or selected_campus
@@ -4054,21 +4059,24 @@ def active_grading_period_settings_view(request):
                 id=_safe_int(request.POST.get("period_id")),
                 tenant_id=tenant_id,
             )
-            before = model_before_after(period_row)
-            period_row.is_active = not period_row.is_active
-            period_row.save(update_fields=["is_active", "updated_at"])
-            AuditService.log_event(
-                action="UPDATE",
-                portal="ADMIN",
-                entity_type="TenantTermGradingPeriod",
-                entity_id=period_row.id,
-                actor=request.user,
-                tenant=tenant_id,
-                campus=_safe_int(request.POST.get("selected_campus_id")),
-                before_data=before,
-                after_data=model_before_after(period_row),
-                request=request,
-            )
+            with transaction.atomic():
+                lock_grading_terms({period_row.term_id})
+                period_row.refresh_from_db()
+                before = model_before_after(period_row)
+                period_row.is_active = not period_row.is_active
+                period_row.save(update_fields=["is_active", "updated_at"])
+                AuditService.log_event(
+                    action="UPDATE",
+                    portal="ADMIN",
+                    entity_type="TenantTermGradingPeriod",
+                    entity_id=period_row.id,
+                    actor=request.user,
+                    tenant=tenant_id,
+                    campus=_safe_int(request.POST.get("selected_campus_id")),
+                    before_data=before,
+                    after_data=model_before_after(period_row),
+                    request=request,
+                )
             messages.success(
                 request,
                 f"Grading period {period_row.name} is now {'active' if period_row.is_active else 'inactive'}.",

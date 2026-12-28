@@ -29,6 +29,7 @@ from apps.grading.models import (
     StudentActivityScore,
     StudentFinalGrade,
     StudentPeriodGrade,
+    lock_grading_terms,
 )
 from apps.notifications.models import NotificationQueue
 
@@ -192,7 +193,9 @@ class AcademicGovernanceService:
         return queryset.order_by("sequence_no", "name", "id")
 
     @classmethod
+    @transaction.atomic
     def seed_standard_term_periods(cls, *, tenant_id: int, term: Term):
+        lock_grading_terms({term.pk})
         created = []
         for code, name, sequence_no in cls.STANDARD_PERIODS:
             row, was_created = TenantTermGradingPeriod.objects.get_or_create(
@@ -267,15 +270,14 @@ class AcademicGovernanceService:
         return None
 
     @classmethod
-    def _auto_advance_setting_if_due(cls, setting: ActiveGradingPeriodSetting, *, now=None):
+    def _next_period_if_due(cls, setting: ActiveGradingPeriodSetting, *, now):
         if not setting or not setting.period_id:
-            return setting
+            return None
         if not cls.is_active_grading_period_auto_advance_enabled(tenant_id=setting.tenant_id, default=True):
-            return setting
-        now = now or timezone.now()
+            return None
         deadline_lock = cls._resolve_deadline_for_period_setting(setting=setting)
         if not deadline_lock or not deadline_lock.deadline_at or now <= deadline_lock.deadline_at:
-            return setting
+            return None
         next_period = (
             TenantTermGradingPeriod.objects.filter(
                 tenant_id=setting.tenant_id,
@@ -286,46 +288,54 @@ class AcademicGovernanceService:
             .order_by("sequence_no", "id")
             .first()
         )
-        if not next_period:
+        return (deadline_lock, next_period) if next_period else None
+
+    @classmethod
+    def _active_period_queryset(cls, *, tenant_id, campus_id, term_id):
+        return ActiveGradingPeriodSetting.objects.select_related(
+            "period", "term", "campus", "set_by_user",
+        ).filter(tenant_id=tenant_id, campus_id=campus_id, term_id=term_id, is_active=True)
+
+    @classmethod
+    def _auto_advance_setting_if_due(cls, setting: ActiveGradingPeriodSetting, *, now=None):
+        now = now or timezone.now()
+        # Ordinary dashboard reads do not take an exclusive term lock. The
+        # preliminary check only identifies a potential write.
+        if not cls._next_period_if_due(setting, now=now):
             return setting
-        setting.period = next_period
-        setting.set_at = now
-        setting.auto_advanced_from_deadline = True
-        existing_remarks = (setting.remarks or "").strip()
-        auto_note = (
-            f"Auto-advanced from {deadline_lock.period_code} after deadline {deadline_lock.deadline_at:%Y-%m-%d %H:%M}."
-        )
-        setting.remarks = f"{existing_remarks}\n{auto_note}".strip() if existing_remarks else auto_note
-        setting.save(
-            update_fields=[
-                "period",
-                "set_at",
-                "auto_advanced_from_deadline",
-                "remarks",
-                "updated_at",
-            ]
-        )
-        return setting
+        with transaction.atomic():
+            lock_grading_terms({setting.term_id})
+            setting = cls._active_period_queryset(
+                tenant_id=setting.tenant_id, campus_id=setting.campus_id, term_id=setting.term_id,
+            ).first()
+            advance = cls._next_period_if_due(setting, now=now)
+            if advance is None:
+                return setting
+            deadline_lock, next_period = advance
+            setting.period = next_period
+            setting.set_at = now
+            setting.auto_advanced_from_deadline = True
+            existing_remarks = (setting.remarks or "").strip()
+            auto_note = (
+                f"Auto-advanced from {deadline_lock.period_code} after deadline {deadline_lock.deadline_at:%Y-%m-%d %H:%M}."
+            )
+            setting.remarks = f"{existing_remarks}\n{auto_note}".strip() if existing_remarks else auto_note
+            setting.save(update_fields=["period", "set_at", "auto_advanced_from_deadline", "remarks", "updated_at"])
+            return setting
 
     @classmethod
     def resolve_active_grading_period(cls, *, tenant_id: int, campus_id: int | None, term_id: int | None, now=None):
         if not tenant_id or not campus_id or not term_id:
             return None
-        setting = (
-            ActiveGradingPeriodSetting.objects.select_related("period", "term", "campus", "set_by_user")
-            .filter(
-                tenant_id=tenant_id,
-                campus_id=campus_id,
-                term_id=term_id,
-                is_active=True,
-            )
-            .first()
-        )
+        setting = cls._active_period_queryset(
+            tenant_id=tenant_id, campus_id=campus_id, term_id=term_id,
+        ).first()
         if not setting:
             return None
         return cls._auto_advance_setting_if_due(setting, now=now)
 
     @classmethod
+    @transaction.atomic
     def set_active_grading_period(
         cls,
         *,
@@ -337,6 +347,7 @@ class AcademicGovernanceService:
         remarks: str | None = None,
         auto_advanced_from_deadline: bool = False,
     ):
+        lock_grading_terms({term.pk})
         if period and period.term_id != term.id:
             raise ValueError("Selected grading period does not belong to the selected term.")
         if period is None:

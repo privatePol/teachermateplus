@@ -1,4 +1,7 @@
 from datetime import date
+from unittest.mock import patch
+
+from django.db import transaction
 
 from django.test import TestCase
 from django.utils import timezone
@@ -108,3 +111,50 @@ class ActiveGradingPeriodServiceTests(TestCase):
         self.prelim.refresh_from_db()
         self.assertTrue(self.prelim.is_active)
         self.assertIn(self.prelim.id, {row.id for row in changed_rows})
+
+    def test_manual_setting_create_update_clear_and_rollback(self):
+        def set_period(period):
+            return AcademicGovernanceService.set_active_grading_period(
+                tenant_id=self.tenant.pk, campus=self.campus, term=self.term, period=period,
+            )
+
+        setting = set_period(self.midterm)
+        self.assertEqual(set_period(self.prelim).pk, setting.pk)
+        with transaction.atomic():
+            set_period(self.midterm)
+            transaction.set_rollback(True)
+        setting.refresh_from_db()
+        self.assertEqual(setting.period_id, self.prelim.pk)
+        self.assertIsNone(set_period(None))
+        self.assertFalse(ActiveGradingPeriodSetting.objects.filter(pk=setting.pk).exists())
+
+    def test_auto_advance_rechecks_current_setting_before_writing(self):
+        def set_period(period):
+            return AcademicGovernanceService.set_active_grading_period(
+                tenant_id=self.tenant.pk, campus=self.campus, term=self.term, period=period,
+            )
+
+        setting = set_period(self.prelim)
+        GradingPeriodLock.objects.create(
+            tenant=self.tenant, campus=self.campus, academic_year=self.academic_year,
+            term=self.term, period_code="PRELIM", scope_type=GradingPeriodLock.ScopeType.CAMPUS,
+            deadline_at=timezone.now() - timezone.timedelta(minutes=10),
+            is_locked=False, is_active=True,
+        )
+        original = AcademicGovernanceService._next_period_if_due
+
+        def change_after_initial_check(candidate, *, now):
+            advance = original(candidate, now=now)
+            if candidate.period_id == self.prelim.pk:
+                set_period(self.midterm)
+            return advance
+
+        with patch.object(AcademicGovernanceService, "_next_period_if_due", side_effect=change_after_initial_check):
+            resolved = AcademicGovernanceService.resolve_active_grading_period(
+                tenant_id=self.tenant.pk, campus_id=self.campus.pk, term_id=self.term.pk,
+            )
+        self.assertEqual(resolved.pk, setting.pk)
+        self.assertEqual(resolved.period_id, self.midterm.pk)
+        self.assertFalse(resolved.auto_advanced_from_deadline)
+        setting.refresh_from_db()
+        self.assertFalse(setting.auto_advanced_from_deadline)

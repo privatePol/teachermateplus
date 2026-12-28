@@ -4338,6 +4338,7 @@ class GradingGovernanceService:
         )
 
     @classmethod
+    @transaction.atomic
     def _auto_lock_expired_reopened_submission(cls, *, submission: GradeSubmission, now, dry_run: bool = False):
         if submission.status != GradeSubmission.Status.REOPENED:
             return None
@@ -4359,6 +4360,8 @@ class GradingGovernanceService:
         if dry_run:
             return row
 
+        from .models import lock_grading_terms
+        lock_grading_terms({submission.offering.term_id})
         course_lock, _created = GradingPeriodLock.objects.update_or_create(
             tenant_id=submission.tenant_id,
             campus_id=submission.campus_id,
@@ -4410,6 +4413,7 @@ class GradingGovernanceService:
         return bool(expires_at and (at or timezone.now()) <= expires_at)
 
     @classmethod
+    @transaction.atomic
     def _auto_lock_expired_approved_reopen_request(
         cls,
         *,
@@ -4448,6 +4452,8 @@ class GradingGovernanceService:
         if dry_run:
             return row
 
+        from .models import lock_grading_terms
+        lock_grading_terms({request_obj.offering.term_id})
         course_lock, _created = GradingPeriodLock.objects.update_or_create(
             tenant_id=request_obj.tenant_id,
             campus_id=request_obj.campus_id,
@@ -4836,6 +4842,8 @@ class GradingGovernanceService:
     @classmethod
     @transaction.atomic
     def submit_period(cls, *, user, offering, template_period: GradingTemplatePeriod, remarks: str | None = None):
+        from .models import lock_grading_terms
+        lock_grading_terms({offering.term_id})
         active_approved_reopen_request = cls.get_active_approved_reopen_request(
             offering=offering,
             template_period=template_period,
@@ -6793,11 +6801,13 @@ class FacultyGradingService:
         ])
 
         recomputed_score_count = 0
+        changes = {}
         active_scores = list(activity.student_scores.filter(is_active=True))
         if active_scores:
             template = cls.resolve_template_for_offering(activity.offering)
             base_value = cls.resolve_base_value(activity.offering, template)
             for score in active_scores:
+                previous_computed = score.computed_score
                 score.computed_score = cls.compute_activity_score(
                     raw_score=Decimal(score.raw_score or 0),
                     total_score=Decimal(activity.total_score),
@@ -6807,6 +6817,12 @@ class FacultyGradingService:
                 score.encoded_by_user = user
                 score.save(update_fields=["computed_score", "encoded_by_user", "updated_at"])
                 recomputed_score_count += 1
+                if previous_computed != score.computed_score:
+                    changes[score.pk] = (score.student_id, score.raw_score, score.raw_score,
+                                         previous_computed, score.computed_score)
+            if changes:
+                from apps.assessment_checking.posting_history import record_changes
+                record_changes(user, activity, changes, "ACTIVITY_CHANGE", "FACULTY")
 
         cls.recompute_period_summary(
             user=user,
@@ -6853,6 +6869,7 @@ class FacultyGradingService:
         changed = False
         saved = 0
         affected_student_ids = set()
+        changes = {}
         for row in score_payload:
             student_id = int(row["student_id"])
             if student_id not in enrolled_student_ids:
@@ -6871,6 +6888,7 @@ class FacultyGradingService:
                 except StudentActivityScore.DoesNotExist:
                     continue
                 if score.is_active:
+                    changes[score.pk] = (score.student_id, score.raw_score, None, score.computed_score, None)
                     StudentActivityScore.objects.filter(pk=score.pk).update(is_active=False)
                     changed = True
                 continue
@@ -6894,10 +6912,16 @@ class FacultyGradingService:
             if created or (score.raw_score, score.remarks or "", score.is_active) != (raw, remarks[:255], True):
                 changed = True
             if not created:
+                if not score.is_active or score.raw_score != raw or score.computed_score != computed:
+                    changes[score.pk] = (student_id, score.raw_score if score.is_active else None, raw,
+                                         score.computed_score if score.is_active else None, computed)
                 for field, value in defaults.items():
                     setattr(score, field, value)
                 score.save(update_fields=[*defaults, "updated_at"])
             saved += 1
+        if changes:
+            from apps.assessment_checking.posting_history import record_changes
+            record_changes(user, activity, changes, audit_reason, audit_portal)
         if recompute and affected_student_ids:
             cls.recompute_period_summary_for_students(
                 user=user,
@@ -6979,6 +7003,13 @@ class FacultyGradingService:
         )
 
         was_active = activity.is_active
+        changes = {
+            score.pk: (score.student_id, score.raw_score, None, score.computed_score, None)
+            for score in activity.student_scores.filter(is_active=True).select_for_update()
+        }
+        if changes:
+            from apps.assessment_checking.posting_history import record_changes
+            record_changes(user, activity, changes, "ACTIVITY_ARCHIVE", "FACULTY")
         activity.is_active = False
         activity.save(update_fields=["is_active", "updated_at"])
         activity.student_scores.filter(is_active=True).update(is_active=False, updated_at=timezone.now())

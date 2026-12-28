@@ -66,6 +66,9 @@ class GovernanceAnomalyService:
         )
         flags.extend(cls._role_permission_flags(entity_type=entity_type, entity_id=entity_id, actor=actor, metadata=metadata))
         flags.extend(cls._data_reset_flags(action=action, entity_type=entity_type, metadata=metadata))
+        if action in {"AC_GRADE_POSTED", "AC_GRADE_CHANGED"} and metadata.get("class_wide"):
+            flags.append(cls._flag("AC_CLASS_WIDE_SCORE_WRITE", "medium",
+                                   "All active students were affected. Verify the class scores and audit history."))
         return cls._dedupe(flags)
 
     @classmethod

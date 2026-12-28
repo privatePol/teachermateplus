@@ -8,7 +8,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.academics.models import AcademicYear, Course, CourseOffering, Section, TenantTermGradingPeriod, Term
+from apps.academics.models import AcademicYear, ActiveGradingPeriodSetting, Course, CourseOffering, Section, TenantTermGradingPeriod, Term
 from apps.accounts.models import User
 from apps.admin_portal.forms import GradingPeriodLockForm
 from apps.auditlog.models import AuditLog
@@ -488,6 +488,32 @@ class GradingPeriodLockFormTests(TestCase):
         self.assertContains(response, "Inactive")
         self.assertContains(response, "Activate")
         self.assertContains(response, "all of them are inactive")
+
+        url = reverse("admin_portal:active_grading_period_settings")
+        prelim = TenantTermGradingPeriod.objects.get(tenant=self.tenant, term=self.term, code="PRELIM")
+        scope = {"selected_campus_id": self.campus.pk, "selected_term_id": self.term.pk}
+        response = self.client.post(url, {**scope, "form_action": "toggle_period", "period_id": prelim.pk})
+        self.assertEqual(response.status_code, 302)
+        prelim.refresh_from_db()
+        self.assertTrue(prelim.is_active)
+        response = self.client.post(url, {
+            **scope, "form_action": "add_period", "period-code": "MIDTERM",
+            "period-name": "Midterm", "period-sequence_no": 2, "period-is_active": "on",
+        })
+        self.assertEqual(response.status_code, 302)
+        midterm = TenantTermGradingPeriod.objects.get(tenant=self.tenant, term=self.term, code="MIDTERM")
+        for period in (midterm, prelim, None):
+            response = self.client.post(url, {
+                "form_action": "save_active_period", "active-campus": self.campus.pk,
+                "active-term": self.term.pk, "active-period": period.pk if period else "",
+            })
+            self.assertEqual(response.status_code, 302)
+            setting = ActiveGradingPeriodSetting.objects.filter(
+                tenant=self.tenant, campus=self.campus, term=self.term,
+            ).first()
+            self.assertEqual(setting.period_id if setting else None, period.pk if period else None)
+        self.assertEqual(AuditLog.objects.filter(entity_type="ActiveGradingPeriodSetting").count(), 3)
+
 
     def test_broad_period_reopen_requires_reason_and_confirmation(self):
         Permission.objects.bulk_create(

@@ -1,3 +1,20 @@
+## Gate 5E.4 - Active grading-period concurrency
+
+- Manual active-period set/clear, automatic deadline advancement and catalog changes lock the same term row used by posting. The Admin setting change and audit share a transaction. A possible automatic advance is re-evaluated under the lock; ordinary reads retain their existing read-only path. A competing NOWAIT posting can be retried, and a committed earlier active period prevents posting to a future grading period.
+
+## Gate 5E.2 - Posting integrity
+
+- Undertaking version 1 and its exact text are stored on GradePosting. A changed version or text invalidates an outstanding confirmation. The existing affirmative checkbox remains mandatory.
+- The existing academic term row is the shared lock boundary. Posting locks it before the offering and activity, while normal governance model saves lock the old and new terms in ID order. Automatic course-lock writers and submission acquire the boundary before restriction writes. This also protects absent restriction rows at READ COMMITTED. Term-wide controls can span campuses, so postings in the same term contend and retry when busy.
+- Archive history retains previous raw and computed values with null after-values, without changing receipts. Class-wide alerts compare changes to active eligible enrollments and students in the offering scope.
+
+## Gate 5E - Faculty confirmation and posting
+
+- The accepted instructor selects a matching raw-score activity. The first posting binds the assessment and activity for subsequent batches. Generated exams require the matching exam period. Standalone assessments have no period metadata, so faculty explicitly choose the period and activity. No automatic conversion or makeup substitution.
+- Unedited clear results use revision zero. Unresolved originals have no initial numeric score. Signed previews expire after 30 minutes. The final transaction locks the offering, activity, capture batches and eligible members, then reconciles raw and computed scores. A retry returns the same receipt. Rescans and review edits never update Grade Book scores.
+- Migration 0007 must precede use of the new grading hooks. Retain tables on code rollback. Receipt-linked score edits, clears and activity recomputations retain history. Whole-roster events carry a nonblocking governance flag.
+- Schedule python manage.py send_posting_summaries separately after authorization. Configure a trusted HTTPS SITE_URL and email backend. The command recovers missing queue entries, retries pre-send failures under the existing reminder limit and leaves DISPATCHING or UNCERTAIN outcomes for operator reconciliation before any resend. No student details or keys are included.
+
 ## NCBA Letter QR print design (Gate 5B.6B)
 
 - The Assessment Checking PDF stamps a four-module-quiet-zone QR on a versioned vector render of templates/departmental_exams/faculty/answer_sheet.html at Letter actual size. The included PDF asset retains the crest, blank fields and calibrated positions. Existing Exam Builder print routes are unchanged.

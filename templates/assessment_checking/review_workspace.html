@@ -3,6 +3,7 @@
 <a href="{{ assessment_url }}">Back to assessment</a>
 <h1 class="h3">{{ assessment.title }} review</h1>
 <p>Automated recognition can contain errors. Faculty must verify responses and all displayed scores are provisional.</p>
+{% if portal == "FACULTY" %}<a class="btn btn-primary mb-3" href="{% url 'assessment_checking_faculty:post_scores' assessment.pk %}">Prepare Grade Book posting</a>{% endif %}
 <form method="get" class="row g-2 mb-3">
   <div class="col-sm-5"><label for="student">Student number or surname</label><input class="form-control" id="student" name="student" value="{{ search }}" maxlength="64"></div>
   <div class="col-sm-4"><label for="status">Status</label><select id="status" name="status" class="form-select"><option value="">All statuses</option>{% for code, label in filters.items %}<option value="{{ code }}"{% if status == code %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>

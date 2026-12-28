@@ -1,3 +1,18 @@
+## 2026-12-28 - Gate 5E.4 governance concurrency
+
+- Active grading-period administration, deadline-driven advancement and term period catalog changes serialize with Assessment Checking posting on the shared academic term. Deadline advancement revalidates after acquiring the lock.
+
+## 2026-12-27 - Gate 5E.2 integrity remediation
+
+- Immutable posting confirmations retain the displayed undertaking version and text. Signed confirmation tokens bind both.
+- Posting and normal governance restriction writers coordinate on the academic term before locking restriction or activity rows. Existing term-wide encoding closures require that scope.
+- Activity archive records receipt-linked deactivation history once, and class-wide detection uses the eligible roster.
+
+## 2026-12-27 - Gate 5E faculty confirmation and Grade Book posting
+
+- Assigned faculty can preview, select and explicitly confirm resolved raw scores. TMP checks the target, authority and current results again, reconciles the transaction and retains an immutable receipt. Existing scores remain in the Grade Book correction workflow.
+- Added class-wide audit flags, linked manual score history and queued faculty summaries. Assessment Checking stays off by default.
+
 ## 2026-12-27 - Gate 5D.1 Academic exception resolution
 
 - Faculty and scoped delegates can confirm blanks and multiple marks for zero points and resolve ambiguous marks to a verified answer or either disposition. Unresolved responses still hold review completion.

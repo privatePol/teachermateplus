@@ -717,4 +717,4 @@ class CheckingMigrationTests(TransactionTestCase):
             self.assertTrue(self.tables <= set(connection.introspection.table_names()))
             self.assertEqual(AnswerSheetIssue.objects.get(pk=issue.pk).answer_key.answers, ["B"])
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0006_scan_review_revision")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0007_grade_posting")])

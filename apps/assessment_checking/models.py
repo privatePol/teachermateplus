@@ -179,3 +179,48 @@ class ScanReviewRevision(ImmutableRecord):
         constraints = [
             models.UniqueConstraint(fields=["result", "number"], name="uq_ac_scan_review_revision"),
         ]
+
+
+class GradePosting(ImmutableRecord):
+    """One signed faculty confirmation, also the durable summary notification intent."""
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    assessment = models.ForeignKey(CheckingAssessment, on_delete=models.PROTECT)
+    activity = models.ForeignKey("grading.GradeActivity", on_delete=models.PROTECT)
+    period = models.ForeignKey("grading.GradingTemplatePeriod", on_delete=models.PROTECT)
+    target_snapshot = models.JSONField()
+    selection_digest = models.CharField(max_length=64)
+    undertaking_version = models.CharField(max_length=20)
+    undertaking_text = models.TextField()
+    posted = models.PositiveIntegerField()
+    excluded = models.PositiveIntegerField()
+    conflicts = models.PositiveIntegerField()
+
+
+class PostingReceipt(ImmutableRecord):
+    posting = models.ForeignKey(GradePosting, on_delete=models.PROTECT, related_name="receipts")
+    assessment = models.ForeignKey(CheckingAssessment, on_delete=models.PROTECT)
+    student = models.ForeignKey("students.Student", on_delete=models.PROTECT)
+    result = models.OneToOneField(ScanResult, on_delete=models.PROTECT)
+    # Null denotes the original, unedited recognition (revision zero).
+    revision = models.OneToOneField(ScanReviewRevision, null=True, on_delete=models.PROTECT)
+    initial_score = models.PositiveSmallIntegerField(null=True)
+    confirmed_score = models.PositiveSmallIntegerField()
+    computed_score = models.DecimalField(max_digits=10, decimal_places=2)
+    grade = models.OneToOneField("grading.StudentActivityScore", on_delete=models.PROTECT)
+
+    class Meta(ImmutableRecord.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["assessment", "student"], name="uq_ac_post_student"),
+        ]
+
+
+class PostedScoreChange(ImmutableRecord):
+    receipt = models.ForeignKey(PostingReceipt, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    previous_computed = models.DecimalField(max_digits=10, decimal_places=2, null=True)
+    current_computed = models.DecimalField(max_digits=10, decimal_places=2, null=True)
+    previous = models.DecimalField(max_digits=10, decimal_places=2, null=True)
+    current = models.DecimalField(max_digits=10, decimal_places=2, null=True)
+    reason = models.CharField(max_length=255)

@@ -303,8 +303,11 @@ class ReviewMigrationTests(ReviewFixture, Stage4TransactionTestCase):
             MigrationExecutor(connection).migrate(current)
         result = self.capture(self.page())
         revision = review.save_review(self.faculty, "FACULTY", self.assessment.pk, result.pk, 0, "ABCD", "Verified")
-        with CaptureQueriesContext(connection) as queries:
-            with self.assertRaises(IrreversibleError):
-                MigrationExecutor(connection).migrate(previous)
+        try:
+            with CaptureQueriesContext(connection) as queries:
+                with self.assertRaises(IrreversibleError):
+                    MigrationExecutor(connection).migrate(previous)
+        finally:
+            MigrationExecutor(connection).migrate([("assessment_checking", "0007_grade_posting")])
         self.assertFalse(any(item["sql"].lstrip().upper().startswith(("DROP ", "ALTER ")) for item in queries))
         self.assertEqual(ScanReviewRevision.objects.get(pk=revision.pk).answers, "ABCD")

@@ -2,7 +2,7 @@ import hashlib
 import json
 
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, router, transaction
 from django.db.models import Q
 from django.core.validators import MinValueValidator
 from uuid import uuid4
@@ -780,7 +780,28 @@ class FacultyFinalClearanceReport(TimeStampedModel):
         return self.reference_no
 
 
-class GradingPeriodLock(TimeStampedModel, ActivatableModel):
+def lock_grading_terms(term_ids, *, using="default", nowait=False):
+    """Stable term boundary for controls that may cover every campus and period."""
+    from apps.academics.models import Term
+    list(Term.objects.using(using).filter(pk__in=term_ids).order_by("pk")
+         .select_for_update(nowait=nowait).values_list("pk", flat=True))
+
+
+class GovernanceTermWriteMixin:
+    def save(self, *args, **kwargs):
+        using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            terms = {self.term_id}
+            previous = type(self).objects.using(using).filter(pk=self.pk) if self.pk else None
+            if previous is not None:
+                terms.update(previous.values_list("term_id", flat=True))
+            lock_grading_terms(terms, using=using)
+            if previous is not None and set(previous.values_list("term_id", flat=True)) - terms:
+                raise ValidationError("Governance scope changed. Reload and retry.")
+            return super().save(*args, **kwargs)
+
+
+class GradingPeriodLock(GovernanceTermWriteMixin, TimeStampedModel, ActivatableModel):
     class ScopeType(models.TextChoices):
         CAMPUS = "CAMPUS", "Campus"
         COURSE = "COURSE", "Course Offering"
@@ -840,7 +861,7 @@ class GradingPeriodLock(TimeStampedModel, ActivatableModel):
         return f"{self.campus.code}:{self.term.code}:{self.period_code}:{self.scope_type}"
 
 
-class GradeEncodingControl(TimeStampedModel, ActivatableModel):
+class GradeEncodingControl(GovernanceTermWriteMixin, TimeStampedModel, ActivatableModel):
     class Status(models.TextChoices):
         OPEN = "OPEN", "Open"
         CLOSED = "CLOSED", "Closed"

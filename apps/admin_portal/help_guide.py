@@ -20,6 +20,8 @@ ADMIN_HELP_SECTIONS = [
                             "Use Queue results to recognize locally and synchronize results. Use Submit selected evidence only for a requested original image.",
                             "Open Review ScanDesk results to verify recognized responses and save a reason for each review revision.",
                             "Scores are provisional. Confirmed blank and multiple-mark responses earn zero. Verify ambiguous marks against the sheet or authorized evidence, and leave unverified responses unresolved.",
+                            "Delegated review does not grant posting access. Only the assigned faculty member can confirm selected scores.",
+                            "Review class-wide posting and score change flags in the audit log. Check the receipt and correction history before deciding whether any follow-up is needed.",
                             "After a same-revision print renewal for this campus, use the existing assessment.",
                             "For approved beta use, open Manage ScanDesk beta devices inside the assessment over HTTPS. A scoped delegate can revoke registered devices on that assessment.",
                             "If issuance reports a concurrent update, reload the assessment. Retry only if the student remains eligible.",
