@@ -1,0 +1,10 @@
+﻿{% extends base_template %}
+{% block content %}
+<h1 class="h3">Connect ScanDesk</h1>
+<p>Allow ScanDesk on this workstation to scan and synchronize results for <strong>{{ assessment.title }}</strong>.</p>
+<form method="post" action="{{ action }}">
+  {% csrf_token %}
+  <input type="hidden" name="approval" value="{{ approval }}">
+  <button class="btn btn-primary btn-lg" type="submit">Connect ScanDesk</button>
+</form>
+{% endblock %}

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Connecting ScanDesk</title>
+</head>
+<body>
+  <p>Connecting ScanDesk on this workstation.</p>
+  <form id="handoff" action="{{ callback }}" method="post" autocomplete="off">
+    <input type="hidden" name="state" value="{{ state }}">
+    <input type="hidden" name="grant" value="{{ grant }}">
+    <noscript><button type="submit">Continue to ScanDesk</button></noscript>
+  </form>
+  <script nonce="{{ nonce }}">
+    const handoff = document.getElementById("handoff");
+    window.addEventListener("pagehide", () => {
+      handoff.elements.grant.defaultValue = "";
+      handoff.elements.grant.value = "";
+    }, { once: true });
+    handoff.submit();
+  </script>
+</body>
+</html>

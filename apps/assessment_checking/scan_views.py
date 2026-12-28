@@ -36,6 +36,14 @@ def _digest(value):
     return hashlib.sha256(value.encode("ascii")).hexdigest()
 
 
+def scan_origin(request):
+    return f"https://{request.get_host().lower()}"
+
+
+def bound_activation_digest(challenge, secret, origin):
+    return _digest(f"scandesk-launch:{challenge}:{secret}:{origin}")
+
+
 def _require_scope(operator, assessment, portal):
     if (not LoginAccessService.login_allowed(operator)
             or operator.must_change_password
@@ -98,7 +106,8 @@ def devices(request, portal, assessment_id):
     visible = ScanDevice.objects.filter(assessment=assessment)
     if portal != "ADMIN":
         visible = visible.filter(operator=request.user)
-    return _render(request, "devices", portal, assessment=assessment, pairing=pairing, error=error,
+    from .scan_launch import launch_url
+    return _render(request, "devices", portal, launch_url=launch_url(request, assessment, portal), assessment=assessment, pairing=pairing, error=error,
                    devices=visible.order_by("-expires_at")[:50])
 
 
@@ -114,7 +123,7 @@ def _uuid(value, *, browser=False):
     raise ScanError(400, "invalid_identifier")
 
 
-def _device(request, *, claim=False, lock=False, check_scope=True):
+def _device(request, *, claim=False, lock=False, check_scope=True, verifier=None):
     header = request.headers.get("Authorization", "")
     scheme, _, credentials = header.partition(" ")
     identifier, _, secret = credentials.partition(".")
@@ -124,13 +133,15 @@ def _device(request, *, claim=False, lock=False, check_scope=True):
         key = _uuid(identifier)
     except ScanError:
         raise ScanError(401, "invalid_credentials") from None
+    digest = (_digest(secret) if verifier is None else
+              bound_activation_digest(_digest(verifier), secret, scan_origin(request)))
     qs = ScanDevice.objects
     if lock:
         qs = qs.select_for_update()
     device = qs.filter(pk=key).first()
     if (not device or device.revoked_at or device.expires_at <= timezone.now()
             or claim == (device.activated_at is not None)
-            or not constant_time_compare(device.credential_digest, _digest(secret))):
+            or not constant_time_compare(device.credential_digest, digest)):
         raise ScanError(401, "invalid_credentials")
     if check_scope:
         _require_scope(device.operator, device.assessment, device.portal)
@@ -182,10 +193,13 @@ def _api(view):
 @_api
 def activate(request):
     secret = request.headers.get("X-Scan-Device-Secret", "")
+    verifier = request.headers.get("X-Scan-Launch-Verifier")
+    if verifier is not None and not TOKEN.fullmatch(verifier):
+        raise ScanError(400, "invalid_activation")
     if not TOKEN.fullmatch(secret) or request.headers.get("Authorization", "").endswith(f".{secret}"):
         raise ScanError(400, "invalid_activation")
     with transaction.atomic():
-        device = _device(request, claim=True, lock=True)
+        device = _device(request, claim=True, lock=True, verifier=verifier)
         device.credential_digest = _digest(secret)
         device.activated_at = timezone.now()
         device.expires_at = device.activated_at + timedelta(hours=12)

@@ -3,6 +3,7 @@
 <a href="{{ home_url }}">Back to Assessment Checking</a>
 <h1 class="h3">{{ assessment.title }}</h1>
 <p>{{ offering.course.code }} — {{ offering.section.name }} · {{ assessment.get_kind_display }} · {{ assessment.question_count }} questions</p>
+{% if launch_url %}<p><a href="{{ launch_url }}" class="btn btn-primary">Open ScanDesk</a></p>{% endif %}
 {% if request.is_secure %}<p><a href="review/">Review ScanDesk results</a> | <a href="scandesk/">Manage ScanDesk beta devices</a></p>{% endif %}
 {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
 <div class="row g-3 mb-3">

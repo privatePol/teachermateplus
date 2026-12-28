@@ -2276,3 +2276,7 @@ For every merged change:
 - Administrative submission reuses the durable receipt/attachment/audit/outbox transaction. Same-token recovery returns the existing petition after credential removal; changed data cannot reuse the identity. The signature popup retains form values/token and opens My Signature separately.
 - PDF V3 separates the faculty concerned from the actual administrative petitioner, displays the captured administrator signature beneath the approval table, and labels administrative justification accurately. Historical unsigned records receive no signature backfill; faculty-self and approval rules/formulas are preserved.
 - No additional schema migration: reuse existing grading.0037. No persistent migration, commit, push, deployment, promotion or service restart performed.
+
+## 2026-12-28 - ScanDesk 0.5.3 pairing and workspace candidate
+
+Faculty can launch ScanDesk from an assessment and approve the connection in their browser. The handshake binds the grant to the authenticated actor, assessment and scope, approved HTTPS origin and workstation verifier. Existing manual pairing remains in Advanced Settings. Desktop refinements include larger scan/synchronization controls, assessment status, live processing feedback and retained preview/recovery.

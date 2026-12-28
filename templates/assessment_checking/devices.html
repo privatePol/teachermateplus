@@ -1,7 +1,11 @@
 {% extends base_template %}
 {% block content %}
 <h1 class="h3">ScanDesk beta · {{ assessment.title }}</h1>
-<p>Register this Windows workstation for this assessment. Enter the single-use code in ScanDesk within five minutes. Upload access lasts 12 hours and may be revoked here. Manual checking remains available.</p>
+{% if launch_url %}<p><a href="{{ launch_url }}" class="btn btn-primary">Open ScanDesk</a></p>{% endif %}
+<p>Upload access lasts 12 hours and may be revoked here. Manual checking remains available.</p>
+<details class="mb-3"{% if pairing or error %} open{% endif %}>
+<summary>Advanced settings</summary>
+<p>For manual recovery, enter this server address and a single-use code in ScanDesk within five minutes.</p>
 {% if error %}<p class="alert alert-danger">{{ error }}</p>{% endif %}
 {% if pairing %}
 <label for="pairing">Single-use pairing code</label>
@@ -12,6 +16,7 @@
   <input id="device-label" name="label" maxlength="80" required>
   <button type="submit" name="action" value="register" class="btn btn-primary">Generate pairing code</button>
 </form>
+</details>
 <ul class="list-group">
 {% for device in devices %}
 <li class="list-group-item">

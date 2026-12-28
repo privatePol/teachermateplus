@@ -118,6 +118,98 @@ class ScanDeskTests(Stage4TestCase):
         self.assertEqual(self.upload(token, secure=False).status_code, 403)
         self.assertFalse(ScanReceipt.objects.exists())
 
+    def launch_approval(self):
+        from html import unescape
+        from urllib.parse import parse_qs, urlsplit
+
+        verifier = secrets.token_urlsafe(32)
+        challenge = hashlib.sha256(verifier.encode("ascii")).hexdigest()
+        state = secrets.token_urlsafe(32)
+        devices = self.browser.get(self.device_url, secure=True)
+        link = unescape(re.search(rb'href="(tmp-scandesk://open[^"]+)"', devices.content)[1].decode())
+        intent = parse_qs(urlsplit(link).query)["intent"][0]
+        url = reverse("assessment_checking_faculty:scan_launch", args=[self.assessment.pk])
+        data = dict(port="51123", state=state, challenge=challenge, intent=intent)
+        consent = self.browser.get(url, data, secure=True)
+        self.assertEqual(consent.status_code, 200)
+        self.assertEqual(consent.headers["X-Frame-Options"], "DENY")
+        return url, data, consent.context["approval"], verifier
+
+    def approve_launch(self, url, approval):
+        return self.browser.post(url, {"approval": approval}, secure=True,
+                                 HTTP_X_CSRFTOKEN=self.browser.cookies["csrftoken"].value,
+                                 HTTP_ORIGIN="https://testserver")
+
+    def test_assessment_launch_claim_is_workstation_origin_and_replay_bound(self):
+        from urllib.parse import urlsplit
+
+        url, data, approval, verifier = self.launch_approval()
+        self.assertFalse(ScanDevice.objects.exists())
+        self.assertEqual(self.browser.post(url, {"approval": approval}, secure=True).status_code, 403)
+        response = self.approve_launch(url, approval)
+        self.assertEqual(response.status_code, 200)
+        callback = urlsplit(response.context["callback"])
+        self.assertEqual((callback.scheme, callback.netloc, callback.path, callback.query, callback.fragment),
+                         ("http", "127.0.0.1:51123", "/scandesk/callback", "", ""))
+        self.assertEqual(response.context["state"], data["state"])
+        code = response.context["grant"]
+        self.assertNotIn("Location", response.headers)
+        self.assertNotIn(code, str(response.headers))
+        self.assertNotIn(code, response.context["callback"])
+        self.assertContains(response, 'action="http://127.0.0.1:51123/scandesk/callback" method="post"')
+        self.assertContains(response, f'name="grant" value="{code}"')
+        self.assertNotContains(response, verifier)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+        self.assertEqual(self.approve_launch(url, approval).status_code, 403)
+        self.assertEqual(ScanDevice.objects.count(), 1)
+        secret = secrets.token_urlsafe(32)
+        headers = dict(HTTP_AUTHORIZATION=f"Bearer {code}", HTTP_X_SCAN_DEVICE_SECRET=secret)
+        self.assertEqual(self.api.post(self.activate_url, secure=True, **headers).status_code, 401)
+        headers["HTTP_X_SCAN_LAUNCH_VERIFIER"] = secrets.token_urlsafe(32)
+        self.assertEqual(self.api.post(self.activate_url, secure=True, **headers).status_code, 401)
+        headers["HTTP_X_SCAN_LAUNCH_VERIFIER"] = verifier
+        with override_settings(ALLOWED_HOSTS=["testserver", "other.test"]):
+            self.assertEqual(self.api.post(self.activate_url, secure=True, HTTP_HOST="other.test",
+                                           **headers).status_code, 401)
+        self.assertEqual(self.api.get(self.status_url, secure=True,
+                                      HTTP_AUTHORIZATION=f"Bearer {code}").status_code, 401)
+        claim = self.api.post(self.activate_url, secure=True, **headers)
+        self.assertEqual(claim.status_code, 200)
+        self.assertEqual(claim.json()["assessment"], self.assessment.pk)
+        self.assertEqual(claim.json()["operator"], self.faculty.pk)
+        self.assertEqual(self.api.post(self.activate_url, secure=True, **headers).status_code, 401)
+        token = code.split(".")[0] + "." + secret
+        self.assertEqual(self.api.get(self.status_url, secure=True,
+                                      HTTP_AUTHORIZATION=f"Bearer {token}").status_code, 200)
+
+    def test_launch_scope_callback_expiry_and_revocation(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+
+        url, data, approval, verifier = self.launch_approval()
+        self.assertEqual(self.browser.get(url, {**data, "port": "80"}, secure=True).status_code, 403)
+        self.assertEqual(self.browser.get(url, {**data, "intent": data["intent"] + "x"}, secure=True).status_code, 403)
+        wrong = url.replace(f"/{self.assessment.pk}/", "/2147483647/")
+        self.assertEqual(self.browser.get(wrong, data, secure=True).status_code, 404)
+        stranger = self.make_user("launch-stranger", self.department,
+                                  ("faculty_portal.access", services.FACULTY_PERMISSION))
+        self.browser.force_login(stranger)
+        self.assertEqual(self.approve_launch(url, approval).status_code, 403)
+        self.browser.force_login(self.faculty)
+        with patch("django.core.signing.time.time", return_value=timezone.now().timestamp() + 121):
+            self.assertEqual(self.approve_launch(url, approval).status_code, 403)
+        response = self.approve_launch(url, approval)
+        self.assertEqual(response.status_code, 200)
+        code = response.context["grant"]
+        headers = dict(HTTP_AUTHORIZATION=f"Bearer {code}", HTTP_X_SCAN_LAUNCH_VERIFIER=verifier,
+                       HTTP_X_SCAN_DEVICE_SECRET=secrets.token_urlsafe(32))
+        self.enable(False)
+        self.assertEqual(self.api.post(self.activate_url, secure=True, **headers).status_code, 403)
+        self.enable()
+        ScanDevice.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(self.api.post(self.activate_url, secure=True, **headers).status_code, 401)
+
     def test_expired_revoked_and_account_change(self):
         expired_code = self.pair()
         ScanDevice.objects.filter(pk=expired_code.split(".")[0]).update(expires_at=timezone.now() - timedelta(seconds=1))

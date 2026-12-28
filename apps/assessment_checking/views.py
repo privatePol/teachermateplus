@@ -131,6 +131,7 @@ def offering_view(request, portal, offering_id):
 
 @require_http_methods(["GET", "POST"])
 def detail(request, portal, assessment_id):
+    from .scan_launch import launch_url
     tenant, campus = _portal(request, portal)
     assessment = get_object_or_404(CheckingAssessment, pk=assessment_id,
                                    offering__tenant_id=tenant, offering__campus_id=campus)
@@ -178,5 +179,5 @@ def detail(request, portal, assessment_id):
     issues = AnswerSheetIssue.objects.filter(sitting__assessment=assessment, student__tenant_id=tenant).select_related(
         "sitting", "student", "answer_key", "replacement"
     ).order_by("sitting__number", "enrollment_id", "-attempt")
-    return _render(request, "detail", portal, assessment=assessment, offering=offering,
+    return _render(request, "detail", portal, launch_url=launch_url(request, assessment, portal), assessment=assessment, offering=offering,
                    enrollments=enrollments, sittings=sittings, issues=issues, error=error)

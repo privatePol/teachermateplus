@@ -1,13 +1,16 @@
 from django.urls import path
 
-from . import review_views, scan_results, scan_views, views
+from . import review_views, scan_launch, scan_results, scan_views, views
 
 
 def portal_patterns(portal):
     routes = []
     if portal == "FACULTY":
         from .posting_views import post_scores
-        routes.append(path("assessment/<int:assessment_id>/post/", post_scores, name="post_scores"))
+        routes.extend([
+            path("assessment/<int:assessment_id>/post/", post_scores, name="post_scores"),
+            path("assessment/<int:assessment_id>/scandesk/approve/", scan_launch.approve, name="scan_launch"),
+        ])
     return routes + [
         path("", views.index, {"portal": portal}, name="index"),
         path("offering/<int:offering_id>/", views.offering_view, {"portal": portal}, name="offering"),
