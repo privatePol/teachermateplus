@@ -1,3 +1,7 @@
+## 2026-12-28 - Gate 5F OMR version compatibility
+
+- ScanDesk result intake accepts OMR engine versions 1.4.2 and 1.4.3. Each result retains the submitted engine version in its immutable payload.
+
 ## 2026-12-28 - Gate 5E.4 governance concurrency
 
 - Active grading-period administration, deadline-driven advancement and term period catalog changes serialize with Assessment Checking posting on the shared academic term. Deadline advancement revalidates after acquiring the lock.

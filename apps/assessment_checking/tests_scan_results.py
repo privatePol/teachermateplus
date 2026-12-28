@@ -114,6 +114,64 @@ class ScanResultTests(Stage4TestCase):
         duplicate = self.make_page(2, issue=issue)[1]
         self.assertTrue(self.send([duplicate]).json()["results"][0]["review"])
 
+    def test_mixed_worker_versions_preserve_payloads_and_retry_identity(self):
+        _, legacy = self.make_page()
+        _, candidate = self.make_page(2)
+        candidate["worker"] = "1.4.3"
+        pages = [legacy, candidate]
+
+        first = self.send(pages)
+        self.assertEqual(first.status_code, 200, first.content)
+        reordered_keys = [dict(reversed(list(page.items()))) for page in pages]
+        retry = self.send(reordered_keys)
+        self.assertEqual(retry.status_code, 200, retry.content)
+        self.assertEqual(first.json()["results"], retry.json()["results"])
+
+        for page, other_version in ((legacy, "1.4.3"), (candidate, "1.4.2")):
+            with self.subTest(worker=page["worker"]):
+                changed = self.send([dict(page, worker=other_version)])
+                self.assertEqual(changed.status_code, 409)
+                self.assertEqual(changed.json()["error"], "identifier_conflict")
+                saved = ScanResult.objects.get(pk=page["id"])
+                canonical = json.dumps(page, sort_keys=True, separators=(",", ":")).encode("ascii")
+                self.assertEqual(saved.payload, page)
+                self.assertEqual(saved.payload_sha256, hashlib.sha256(canonical).hexdigest())
+        self.assertEqual(ScanResult.objects.count(), 2)
+
+    def test_unsupported_and_malformed_worker_versions_reject_the_entire_batch(self):
+        from .models import ScanPage
+
+        _, invalid = self.make_page()
+        _, valid = self.make_page(2)
+        for worker in ("1.4.1", "1.4.4", "v1.4.3", "1.4.3 ", None, 143, ["1.4.3"], {"version": "1.4.3"}):
+            with self.subTest(worker=worker):
+                response = self.send([valid, dict(invalid, worker=worker)])
+                self.assertEqual(response.status_code, 422)
+                self.assertEqual(response.json()["error"], "invalid_recognition_payload")
+                self.assertFalse(ScanResult.objects.exists())
+                self.assertFalse(ScanPage.objects.exists())
+
+    def test_worker_upgrade_rerun_appends_versioned_observations(self):
+        from .models import ScanPage
+
+        _, original = self.make_page()
+        self.assertEqual(self.send([original]).status_code, 200)
+        rerun = dict(original, id=str(uuid.uuid4()), worker="1.4.3", marks="Bs" * 75)
+        received = self.send([rerun])
+        self.assertEqual(received.status_code, 200, received.content)
+        self.assertTrue(received.json()["results"][0]["review"])
+        self.assertEqual(received.json(), self.send([rerun]).json())
+
+        original_row = ScanResult.objects.get(pk=original["id"])
+        rerun_row = ScanResult.objects.get(pk=rerun["id"])
+        self.assertEqual(rerun_row.rerun_of_id, original_row.pk)
+        self.assertEqual(rerun_row.page_id, original_row.page_id)
+        self.assertEqual(rerun_row.issue_id, original_row.issue_id)
+        self.assertEqual(original_row.payload, original)
+        self.assertEqual(rerun_row.payload, rerun)
+        self.assertEqual(ScanPage.objects.count(), 1)
+        self.assertEqual(ScanResult.objects.count(), 2)
+
     def test_replacement_and_optional_evidence_match(self):
         from .tests_scandesk import png
         from django.test import override_settings

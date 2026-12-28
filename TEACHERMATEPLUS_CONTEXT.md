@@ -1,3 +1,7 @@
+## Gate 5F - ScanDesk recognition version compatibility
+
+- The result intake allowlist accepts the exact engine version strings 1.4.2 and 1.4.3, including in the same batch. The submitted worker value remains in the canonical payload digest. A retry must preserve it. A recognition rerun uses a new result ID and links to the original recognition on the same page.
+
 ## Gate 5E.4 - Active grading-period concurrency
 
 - Manual active-period set/clear, automatic deadline advancement and catalog changes lock the same term row used by posting. The Admin setting change and audit share a transaction. A possible automatic advance is re-evaluated under the lock; ordinary reads retain their existing read-only path. A competing NOWAIT posting can be retried, and a committed earlier active period prevents posting to a future grading period.

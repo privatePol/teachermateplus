@@ -1,3 +1,10 @@
+## 2026-12-28 - Gate 5F OMR version compatibility
+
+- Result intake accepts the exact worker versions 1.4.2 and 1.4.3. Existing canonical digests, immutable payloads and result ID conflict checks still cover the submitted version.
+- Changed apps/assessment_checking/scan_results.py, apps/assessment_checking/tests_scan_results.py, CHANGE_LOG.md, TEACHERMATEPLUS_CONTEXT.md and HANDOFF.md. Branch feat/assessment-checking-integration at 74f669c3e96d126e1affbb5fa7c01ff6a1076a13.
+- Fresh disposable SQLite passed all eight focused tests, including mixed-version intake, malformed/unsupported input, canonical retries, version-changing ID conflicts, append-only reruns and intake security. The earlier copied test database lacked permission seed data. Django check and migration consistency passed, and the plan on an up-to-date disposable database was empty. Git whitespace check passed.
+- No migration is required for this change. Next, under separate authorization, promote the compatibility change before staging synchronization and complete end-to-end staging and fresh physical acceptance.
+
 ## 2026-12-28 - Gate 5E.4 B10 active-period serialization
 
 - Active-period set/clear and deadline auto-advance acquire the existing academic-term lock before authoritative reads and writes. Admin changes, audit records and catalog add/toggle/seed operations use the same boundary. Automatic advancement rechecks the current setting after acquiring the lock.

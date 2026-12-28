@@ -23,7 +23,7 @@ from .scan_views import DIGEST, ScanError, _api, _device, _require_intake_socket
 
 MAX_REQUEST = 128 * 1024
 MAX_PAGES = 10
-ENGINE = "1.4.2"
+ENGINE_VERSIONS = ("1.4.2", "1.4.3")
 KEYS = {"id", "page", "slot", "prior", "qr", "image_sha256", "bytes", "worker", "layout", "count", "marks"}
 
 
@@ -75,7 +75,7 @@ def _parse_page(page):
             or type(page["bytes"]) is not int or not 0 < page["bytes"] <= MAX_BYTES
             or type(page["count"]) is not int or not 1 <= page["count"] <= 75
             or not isinstance(page["image_sha256"], str) or not DIGEST.fullmatch(page["image_sha256"])
-            or page["worker"] != ENGINE or page["layout"] != services.LAYOUT_VERSION):
+            or page["worker"] not in ENGINE_VERSIONS or page["layout"] != services.LAYOUT_VERSION):
         raise ValueError
     # Each pair carries the option and confidence, blank, ambiguous option mask,
     # or multiple option mask. A null marks field is a rejected alignment.
