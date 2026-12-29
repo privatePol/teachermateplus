@@ -9,6 +9,8 @@ def portal_patterns(portal):
         from .posting_views import post_scores
         routes.extend([
             path("assessment/<int:assessment_id>/post/", post_scores, name="post_scores"),
+            path("assessment/<int:assessment_id>/scandesk/connect/", scan_launch.connect, name="scan_connect"),
+            path("assessment/<int:assessment_id>/scandesk/connect/poll/", scan_launch.connect_poll, name="scan_connect_poll"),
             path("assessment/<int:assessment_id>/scandesk/approve/", scan_launch.approve, name="scan_launch"),
         ])
     return routes + [
@@ -25,6 +27,7 @@ def portal_patterns(portal):
 
 
 scan_api_patterns = [
+    path("launch/announce/", scan_launch.announce, name="launch_announce"),
     path("activate/", scan_views.activate, name="activate"),
     path("status/", scan_views.status, name="status"),
     path("batches/<uuid:batch_id>/results/", scan_results.submit, name="results"),

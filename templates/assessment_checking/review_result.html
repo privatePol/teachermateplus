@@ -1,32 +1,41 @@
-{% extends base_template %}
-{% block content %}
+{% extends 'assessment_checking/page.html' %}
+{% block assessment_content %}
 <a href="{{ workspace_url }}">Back to review results</a>
 <h1 class="h3">{{ result.issue.student }}</h1>
-<p>{{ assessment.title }} · {{ result.issue.sitting.label }} · {{ result.issue.answer_key.set_code|default:"Standalone" }} · Key version {{ result.issue.answer_key.version }}</p>
+<p>{{ assessment.title }} Â· {{ result.issue.sitting.label }} Â· {{ result.issue.answer_key.set_code|default:"Standalone" }} Â· Key version {{ result.issue.answer_key.version }}</p>
 <p>Automated recognition can contain errors. Verify responses against the original sheet. Scores are provisional.</p>
 <p>{% if score != None %}Provisional score {{ score }} / {{ assessment.question_count }}.{% else %}Provisional score pending.{% endif %}
-{{ unresolved }} unresolved. {% if result.review_number %}Review revision {{ result.review_number }}.{% else %}Awaiting verification.{% endif %}</p>
+{{ unresolved }} unresolved. {% if result.review_number %}<span class="ac-badge ac-good">Saved review</span>{% else %}<span class="ac-badge ac-warn">Awaiting verification</span>{% endif %}</p>
 {% if result.held %}<p class="alert alert-warning">This capture is on hold because it is superseded, duplicated or ineligible. Review changes are disabled.</p>{% endif %}
 {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
 <p>{% if evidence_url %}<a href="{{ evidence_url }}">Download private scan evidence</a>{% else %}No original image was uploaded. Use the physical sheet if verification is needed.{% endif %}</p>
+{% include "assessment_checking/scan_trace.html" %}
 {% if next_url %}<p><a href="{{ next_url }}">Next result awaiting review</a></p>{% endif %}
 <form method="post">{% csrf_token %}{{ form.revision }}
-<div class="table-responsive"><table class="table table-sm align-middle">
-<thead><tr><th>Question</th><th>Recognition</th><th>Verified response</th></tr></thead>
-<tbody>{% for number, observation, answer, label in rows %}
-<tr><th scope="row">{{ number }}</th><td>{{ observation }}</td><td>
-{% if result.held %}{{ label }}{% else %}
-<select class="form-select form-select-sm w-auto" name="answer_{{ number }}" aria-label="Verified response for question {{ number }}">
-{% for value, text in choices %}<option value="{{ value }}"{% if answer == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
-</select>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+{% if exception_rows %}
+  <h2 class="h5">Needs review · {{ unresolved }} unresolved</h2>
+  {% include "assessment_checking/review_response_table.html" with rows=exception_rows %}
+{% endif %}
+{% if response_rows %}
+<details class="ac-panel mb-3"{% if not exception_rows %} open{% endif %}>
+  <summary>{% if exception_rows %}Other responses{% else %}Verified and recognized responses{% endif %}</summary>
+  {% include "assessment_checking/review_response_table.html" with rows=response_rows %}
+</details>
+{% endif %}
 {% if not result.held %}
 <p>Verify each exception against the original sheet. Confirmed blanks and multiple marks earn zero points. Leave any response you cannot verify unresolved.</p>
 <div class="mb-3">{{ form.reason.label_tag }}{{ form.reason }}</div>
 <div class="mb-3">{{ form.verified }} {{ form.verified.label_tag }}</div>
+<fieldset class="ac-panel mb-3">
+  <legend class="h6">Confirm this capture for use</legend>
+  <p>Compare the result with the physical sheet or retained original image. Capture approval is required before Grade Book posting. Record what you checked in the review reason.</p>
+  {% if result.capture_recovery_confirmed %}<p class="text-muted">Confirm the capture again when saving a new revision.</p>{% endif %}
+  <div>{{ form.confirm_capture }} {{ form.confirm_capture.label_tag }}</div>
+</fieldset>
 <button class="btn btn-primary">Save review revision</button>
 {% endif %}</form>
 {% if history %}<h2 class="h5 mt-4">Recent review history</h2>
-<div class="table-responsive"><table class="table table-sm"><thead><tr><th>Revision</th><th>Actor</th><th>Time</th><th>Reason</th><th>Unresolved</th></tr></thead>
-<tbody>{% for entry in history %}<tr><td>{{ entry.number }}</td><td>{{ entry.actor }}</td><td>{{ entry.created_at }}</td><td>{{ entry.reason }}</td><td>{{ entry.unresolved_count }}</td></tr>{% endfor %}</tbody></table></div>
+<div class="table-responsive"><table class="table table-sm"><thead><tr><th>Revision</th><th>Actor</th><th>Time</th><th>Reason</th><th>Capture review</th><th>Unresolved</th></tr></thead>
+<tbody>{% for entry in history %}<tr><td>{{ entry.number }}</td><td>{{ entry.actor }}</td><td>{{ entry.created_at }}</td><td>{{ entry.reason }}</td><td>{% if entry.capture_recovery_confirmed %}Confirmed for use{% else %}Pending{% endif %}</td><td>{{ entry.unresolved_count }}</td></tr>{% endfor %}</tbody></table></div>
 {% endif %}
 {% endblock %}

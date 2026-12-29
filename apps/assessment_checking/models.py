@@ -7,7 +7,7 @@ from django.db import models
 from apps.core.models import TimeStampedModel
 
 from .immutability import ImmutableEvidence, ImmutableQuerySet
-from .scan_models import ScanBatch, ScanDevice, ScanPage, ScanReceipt  # noqa: F401
+from .scan_models import ScanBatch, ScanCapture, ScanDevice, ScanLaunchAttempt, ScanPage, ScanReceipt  # noqa: F401
 
 
 class ImmutableRecord(ImmutableEvidence, TimeStampedModel):
@@ -174,10 +174,15 @@ class ScanReviewRevision(ImmutableRecord):
     reason = models.CharField(max_length=250)
     answers = models.CharField(max_length=75)
     unresolved_count = models.PositiveSmallIntegerField()
+    capture_recovery_confirmed = models.BooleanField(default=False, db_default=False)
 
     class Meta(ImmutableRecord.Meta):
         constraints = [
             models.UniqueConstraint(fields=["result", "number"], name="uq_ac_scan_review_revision"),
+            models.CheckConstraint(
+                condition=models.Q(capture_recovery_confirmed=False) | models.Q(unresolved_count=0),
+                name="ac_recovered_capture_resolved",
+            ),
         ]
 
 

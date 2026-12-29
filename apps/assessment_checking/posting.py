@@ -106,6 +106,8 @@ def rows_for(assessment, activity):
             reason = "Multiple sittings or makeup. Obtain an academic decision."
         elif result.held or result.issue.student.campus_id != assessment.offering.campus_id:
             reason = "On hold. Check eligibility and capture identity."
+        elif not result.capture_recovery_confirmed:
+            reason = "Capture review required before posting."
         elif score is None:
             reason = "Review required."
         rows.append(dict(result=result, id=str(result.pk), score=score, initial=initial,

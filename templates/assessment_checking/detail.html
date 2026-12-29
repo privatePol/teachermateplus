@@ -1,12 +1,17 @@
-{% extends base_template %}
-{% block content %}
+{% extends 'assessment_checking/page.html' %}
+{% block assessment_content %}
 <a href="{{ home_url }}">Back to Assessment Checking</a>
 <h1 class="h3">{{ assessment.title }}</h1>
 <p>{{ offering.course.code }} — {{ offering.section.name }} · {{ assessment.get_kind_display }} · {{ assessment.question_count }} questions</p>
-{% if launch_url %}<p><a href="{{ launch_url }}" class="btn btn-primary">Open ScanDesk</a></p>{% endif %}
-{% if request.is_secure %}<p><a href="review/">Review ScanDesk results</a> | <a href="scandesk/">Manage ScanDesk beta devices</a></p>{% endif %}
+<div class="ac-actions mb-3">
+  {% if launch_url %}<a href="{{ launch_url }}" class="btn btn-primary">Open ScanDesk</a>{% endif %}
+  {% if request.is_secure %}
+  <a href="review/?status=pending" class="btn btn-outline-primary">Review exceptions</a>
+  <a href="scandesk/" class="btn btn-outline-secondary">Manage devices</a>
+  {% endif %}
+</div>
 {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
-<div class="row g-3 mb-3">
+<details class="ac-panel mb-3"><summary>Manage sittings and answer keys</summary><div class="row g-3 mt-1">
   <div class="col-md-6"><form method="post" class="card card-body">{% csrf_token %}
     <h2 class="h5">Add special / makeup sitting</h2>
     <input type="hidden" name="action" value="special">
@@ -19,7 +24,7 @@
     <label for="key-answers">A–D answers, in order</label><input name="text" id="key-answers" class="form-control mb-2" required>
     <button class="btn btn-primary">Save new version</button>
   </form></div>{% endif %}
-</div>
+</div></details>
 <form method="post" class="card card-body mb-3">{% csrf_token %}
   <h2 class="h5">Issue answer sheet</h2>
   {% if assessment.generation_revision_id %}<p>Prepare the personalized set assignments in Exam Builder before issuing sheets.</p>{% endif %}
@@ -31,9 +36,9 @@
 <h2 class="h5">Issuance history</h2>
 <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Student / sitting</th><th>Attempt</th><th>Key</th><th>Status</th><th>Actions</th></tr></thead><tbody>
 {% for issue in issues %}<tr>
-<td>{{ issue.student }}<br>{{ issue.sitting.label }}</td><td>{{ issue.attempt }}</td><td>{{ issue.answer_key.set_code }} v{{ issue.answer_key.version }}</td><td>{{ issue.get_status_display }}</td>
+<td>{{ issue.student }}<br>{{ issue.sitting.label }}</td><td>{{ issue.attempt }}</td><td>{{ issue.answer_key.set_code }} v{{ issue.answer_key.version }}</td><td><span class="ac-badge {% if issue.status == "ACTIVE" %}ac-good{% else %}ac-muted{% endif %}">{{ issue.get_status_display }}</span></td>
 <td>{% if issue.status != "SUPERSEDED" and not issue.replacement %}
-<form method="post" class="d-flex gap-2" >{% csrf_token %}
+<form method="post" class="d-flex flex-wrap gap-2" >{% csrf_token %}
 <input type="hidden" name="sitting" value="{{ issue.sitting_id }}"><input type="hidden" name="enrollment" value="{{ issue.enrollment_id }}"><input type="hidden" name="issue" value="{{ issue.id }}">
 <input class="form-control" name="text" placeholder="Reason" maxlength="250" required aria-label="Reason">
 <button class="btn btn-outline-primary" name="action" value="replace">Reprint / replace</button>

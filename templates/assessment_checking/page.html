@@ -1,0 +1,11 @@
+﻿{% extends base_template %}
+{% load static %}
+{% block extra_head %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/assessment-checking.css' %}">
+{% endblock %}
+{% block content %}
+<section class="ac-page">
+  {% block assessment_content %}{% endblock %}
+</section>
+{% endblock %}

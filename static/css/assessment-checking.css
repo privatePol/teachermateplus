@@ -1,0 +1,91 @@
+﻿.ac-page {
+    max-width: 76rem;
+    margin-inline: auto;
+    line-height: 1.55;
+}
+.ac-page > h1 {
+    margin-block: .75rem .5rem;
+    overflow-wrap: anywhere;
+}
+.ac-page .card,
+.ac-panel,
+.ac-page .table-responsive {
+    border: 1px solid #dbe3ed;
+    border-radius: .75rem;
+    background: #fff;
+}
+.ac-page .table-responsive {
+    margin-bottom: 1rem;
+}
+.ac-page table {
+    margin-bottom: 0;
+}
+.ac-panel {
+    padding: .85rem 1rem;
+}
+.ac-panel summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+.ac-panel[open] summary {
+    margin-bottom: .65rem;
+}
+.ac-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .65rem;
+}
+.ac-badge {
+    display: inline-block;
+    padding: .25rem .65rem;
+    border-radius: 1rem;
+    font-size: .875rem;
+    font-weight: 600;
+    line-height: 1.35;
+}
+.ac-good { color: #115a3e; background: #e7f5eb; }
+.ac-warn { color: #694600; background: #fff1ce; }
+.ac-danger { color: #882320; background: #fbe9e8; }
+.ac-muted { color: #34495d; background: #edf2f8; }
+.ac-page :focus-visible {
+    outline: 3px solid #1558a6;
+    outline-offset: 3px;
+}
+.ac-page td, .ac-page th {
+    vertical-align: middle;
+}
+@media (max-width: 575.98px) {
+    .ac-actions > .btn { flex: 1 1 100%; }
+    .ac-page .card-body, .ac-panel { padding: .8rem; }
+}
+
+.ac-review-list {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+.ac-review-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, .7fr) minmax(0, 1fr);
+    align-items: baseline;
+    gap: .5rem 1rem;
+    padding: .7rem .85rem;
+    border-bottom: 1px solid #dbe3ed;
+    background: #fff;
+}
+.ac-review-row:first-child { border-top: 1px solid #dbe3ed; }
+.ac-review-selection {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .6rem;
+    min-height: 2rem;
+    cursor: pointer;
+}
+.ac-review-selection .form-check-input { flex: 0 0 1em; }
+.ac-review-details summary { cursor: pointer; font-weight: 600; }
+#ac-confirm-review { scroll-margin-top: 7rem; }
+@media (max-width: 575.98px) {
+    .ac-review-workspace { padding-inline: .75rem; }
+    .ac-review-row { grid-template-columns: minmax(0, 1fr); }
+}

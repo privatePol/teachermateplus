@@ -5,7 +5,7 @@ from django.shortcuts import redirect
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import posting
+from . import posting, scan_trace
 from .review_views import _assessment, _url
 from .views import _render
 
@@ -50,6 +50,7 @@ def post_scores(request, assessment_id):
                         request.POST.getlist("selected"),
                     )
                     context["excluded"] = context["total"] - len(rows)
+                    context["scan_summary"] = scan_trace.summary([row["result"] for row in rows])
                 else:
                     context["snapshot"] = signing.dumps(posting.snapshot(request.user, assessment, activity, rows),
                                                         salt=posting.SALT)

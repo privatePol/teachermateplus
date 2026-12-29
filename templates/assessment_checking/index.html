@@ -1,5 +1,5 @@
-﻿{% extends base_template %}
-{% block content %}
+{% extends 'assessment_checking/page.html' %}
+{% block assessment_content %}
 <h1 class="h3">Assessment Checking</h1>
 {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
 <form method="post" class="card card-body mb-3">{% csrf_token %}

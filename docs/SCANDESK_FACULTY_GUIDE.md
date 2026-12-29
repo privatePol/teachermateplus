@@ -1,11 +1,31 @@
-﻿# Open ScanDesk
+# Open ScanDesk
 
-From a faculty assessment, select **Open ScanDesk**. Allow the browser to open the installed app if prompted. In the default browser, sign in as the same faculty member and select **Connect ScanDesk**. In ScanDesk, verify the assessment title and select **Start Scan**. Select the saved batch and **Synchronize Results** when ready.
+From a faculty assessment, select **Open ScanDesk**, then **Approve connection** in the same tab. Allow your browser to open ScanDesk if prompted. Check the assessment title and verified connection badge in ScanDesk before starting. Use **Synchronize Results** when the saved batch is ready.
 
-**Advanced Settings** contains manual pairing, scanner configuration, batch recovery and selective evidence. For manual recovery, generate a single-use code from the assessment's ScanDesk device page under **Advanced settings**. Existing permissions, protected originals and queue scope still apply.
+If TeacherMate+ cannot verify a saved connection, ScanDesk shows the saved, expired or unavailable state. ScanDesk 0.5.6 can start a batch offline while its saved connection is valid. Reopen the assessment to renew authorization when necessary. If authorization expires during a transfer, ScanDesk keeps that sheet. Reconnect to the same assessment to synchronize it. Use the same assessment and operator to synchronize previously authorized captures.
+
+**Advanced Settings** contains manual pairing, scanner configuration, recovery and selective evidence. For manual recovery, generate a single-use code in the assessment's ScanDesk device page. Verify the assessment you intend to use before synchronizing.
 
 ## Workstation setup
 
-Install candidate 0.5.3 alongside the retained 0.5.2 package. Close the older app on the workstation before opening the candidate. From an administrator-controlled, read-only-for-faculty application directory, workstation IT can run the candidate's local `InstallAssessmentLaunch.ps1` with the executable path and exact approved HTTPS origin(s). Provision only the correct origins for that workstation. The installer sets the Windows protocol handler and machine-level origin allowlist. Keep the normal institutional TLS chain validation. No Django migration is required.
+Build candidate 0.5.6 alongside the retained 0.5.2 through 0.5.5 packages. The 0.5.4 installer is version-specific. Switch to 0.5.6 only under a separate workstation installation gate. After upgrading, open the assessment and approve the connection once to refresh the saved authorization for capture. Workstation IT can provision the protocol and exact approved HTTPS origins using `InstallAssessmentLaunch054.ps1` in an administrator-controlled location. Preserve the existing registration before any authorized switch from 0.5.3. The installer refuses to overwrite a protocol registered to another executable. The system certificate store and normal HTTPS validation continue to apply.
 
-The open link contains a signed launch description. Browser approval requires the same authenticated faculty member and assessment scope. The app opens an exclusive loopback receiver and generates its own verifier. The single-use grant expires after 60 seconds and requires that verifier, the approved HTTPS origin and current academic scope. The verifier and DPAPI-protected device credential stay out of launch URLs. If an approval expires, reload the assessment and select **Open ScanDesk** again.
+The original tab checks for the workstation and submits the explicit authorization from the same authenticated session. The loopback POST grant requires the workstation verifier, expected faculty and assessment, approved HTTPS origin and current permissions. When a credential has recorded origin provenance and the workstation proves possession, its successor activates and retires it in one transaction. Credentials without recorded provenance follow their existing expiry and revocation rules.
+
+## Staging static asset verification
+
+Gate 5G.7 recorded incomplete styling on the isolated HTTPS listener. Django page markup changes cannot repair an Nginx asset route. The local source sets `STATIC_URL` to `/static/` and `STATIC_ROOT` to `BASE_DIR / "staticfiles"`. The checked-in ScanDesk intake include covers result and evidence routes. It does not define static delivery for the isolated listener.
+
+Under a separately authorized staging check, take the exact stylesheet URL emitted by the page and request it from both the ordinary staging listener and isolated port 8443 using verified TLS. Compare response code, CSS content type and file checksum. If only 8443 fails, inspect the isolated master’s effective `location /static/`, alias target, permissions and collected file. Mirror the working staging static mapping in the isolated staging virtual host if the difference is confirmed. Do not change a shared or production location. Local static discovery passed. The live listener mapping and precise cause remain unverified.
+
+## Review and posting trace
+
+When preparing Grade Book posting, match the activity ID as well as its title, period, component and maximum. The confirmation repeats the target and shows how many selected sheets have completed saved faculty reviews. Expand the batch section for per-sheet operator, capture and synchronization times. Review details retain original scans, physical rescans and recognition reruns. Before posting a result, compare its responses and student identity against the physical sheet or retained original image. Enter what you checked in the review reason and select the capture approval checkbox. Leave the result pending if the original is unavailable or any response remains unresolved. This approval permits academic use while historical authorization remains unverified. All displayed times use Asia/Manila. Capture time comes from the workstation. The listed operator is associated with the device credential. Server receipt and image storage times describe when TMP received the data. Historical sheets with missing details show **Not recorded**.
+
+## Confirm several checked results together
+
+Open the assessment review workspace. Start with **Needs review** for exceptions. For ordinary sheets, expand **View responses and evidence** and compare the responses and student identity with the retained original image or physical sheet.
+
+Select the checked results individually, or use **Select all eligible** after checking every ready result shown by the current filters. Use **Go to confirmation**, describe what you checked, tick the verification declaration and choose **Confirm selected results** once. The shared reason is saved with each confirmation. If a result changed, check its current revision and select it again. Resolve exceptions and corrections in the individual review page.
+
+Confirming results does not verify historical capture authorization or post grades. Use **Prepare Grade Book posting** and its separate undertaking when ready to post.

@@ -89,6 +89,8 @@ class FacultyReviewTests(ReviewFixture, Stage4TestCase):
                       "Confirmed blank", "Confirmed multiple marks"):
             self.assertContains(response, label)
         self.assertContains(response, "Provisional score pending")
+        self.assertContains(response, "Other responses")
+        self.assertLess(response.content.index(b'name="answer_2"'), response.content.index(b'name="answer_1"'))
         form = dict(revision=0, reason="Checked physical sheet", verified="on", answer_1="A", answer_2="_",
                     answer_3="M", answer_4="-")
         url = self.url("review_result", result)
@@ -104,7 +106,7 @@ class FacultyReviewTests(ReviewFixture, Stage4TestCase):
         self.assertEqual(self.client.post(url, dict(form, revision=1, answer_4="?"), secure=True).status_code, 422)
         for number, (disposition, score) in enumerate((("_", 1), ("M", 1), ("A", 1), ("D", 2)), 1):
             with self.subTest(disposition=disposition):
-                self.assertEqual(self.client.post(url, dict(form, revision=number, answer_4=disposition),
+                self.assertEqual(self.client.post(url, dict(form, revision=number, answer_4=disposition, confirm_capture="on"),
                                                   secure=True).status_code, 302)
                 completed = self.client.get(url, secure=True)
                 self.assertContains(completed, f"Provisional score {score} / 4")
@@ -159,6 +161,11 @@ class FacultyReviewTests(ReviewFixture, Stage4TestCase):
         with self.assertRaises(review.ReviewConflict):
             review.save_review(self.faculty,"FACULTY",self.assessment.pk,first.pk,0,"ABCD","Verified")
         replacement = self.capture(self.page(prior=str(first.page_id)))
+        details = self.client.get(self.url("review_result", replacement), secure=True)
+        for label in ("Original scan", "Recognition rerun", "Rescan", "Not recorded",
+                      "Server-verified receipt time", "Asia/Manila"):
+            self.assertContains(details, label)
+        self.assertContains(details, "Server received", count=3)
         with self.assertRaises(review.ReviewConflict):
             review.save_review(self.faculty,"FACULTY",self.assessment.pk,rerun.pk,0,"ABCD","Verified")
         second = self.capture(self.page(),batch=uuid.uuid4())
@@ -183,7 +190,7 @@ class FacultyReviewTests(ReviewFixture, Stage4TestCase):
             response = self.client.get(url,secure=True)
         self.assertContains(response,"27 matching results")
         self.assertEqual(len(response.context["rows"]),25)
-        self.assertEqual(len(after),len(before))
+        self.assertLessEqual(len(after), len(before))
         print(f"Gate 5D: workspace SQL {len(before)} at 1 row and {len(after)} at 25 rows",flush=True)
 
     def test_verified_private_evidence_and_manual_pdf_remain_available(self):
@@ -203,6 +210,10 @@ class FacultyReviewTests(ReviewFixture, Stage4TestCase):
             evidence = self.client.get(url,secure=True)
             self.assertEqual(evidence.content,image)
             self.assertIn("no-store",evidence.headers["Cache-Control"])
+            details = self.client.get(self.url("review_result", result), secure=True)
+            self.assertContains(details, "Image stored on server")
+            self.assertContains(details, "Workstation-reported capture time")
+            self.assertContains(details, "Not recorded")
         response = self.client.post(self.url("detail"),dict(action="replace",sitting=self.issue.sitting_id,
             enrollment=self.enrollment.pk,issue=self.issue.pk,text="Manual reprint"),secure=True)
         self.assertEqual(response.headers["Content-Type"],"application/pdf")
@@ -245,6 +256,79 @@ class ReviewConcurrencyTests(ReviewFixture, Stage4TransactionTestCase):
             review.save_review(self.faculty,"FACULTY",self.assessment.pk,result.pk,0,"ABCA","Stale")
         self.assertEqual(result.review_revisions.count(),1)
 
+
+    def test_concurrent_revocation_preserves_evidence_and_requires_a_current_submitter(self):
+        from concurrent.futures import TimeoutError
+        from datetime import timedelta
+        from django.db import transaction
+        from django.utils import timezone
+        from . import scan_results
+
+        if not connection.features.has_select_for_update:
+            self.skipTest("Requires two independent locking database connections.")
+        now = timezone.now()
+        origin = "https://testserver"
+        self.device.activation_origin = origin
+        self.device.activated_at = now - timedelta(hours=1)
+        self.device.save(update_fields=["activation_origin", "activated_at"])
+        current = ScanDevice.objects.create(
+            assessment=self.assessment, operator=self.faculty, portal="FACULTY", label="Other authorized workstation",
+            credential_digest=_digest("z" * 43), account_stamp=self.device.account_stamp,
+            expires_at=self.device.expires_at, activated_at=now, activation_origin=origin,
+        )
+        held, allow_commit, intake_validated = Event(), Event(), Event()
+
+        def revoke(device_id):
+            try:
+                with transaction.atomic():
+                    source = ScanDevice.objects.select_for_update().get(pk=device_id)
+                    source.revoked_at = timezone.now() - timedelta(seconds=1)
+                    source.save(update_fields=["revoked_at"])
+                    held.set()
+                    if not allow_commit.wait(10):
+                        raise TimeoutError("Revocation writer was not released.")
+                return source.revoked_at
+            finally:
+                connection.close()
+
+        def submit(page):
+            try:
+                return self.send([page], bearer=f"Bearer {current.pk}." + "z" * 43)
+            finally:
+                connection.close()
+
+        validate = scan_results._validate_device
+        def observed(*args, **kwargs):
+            device = validate(*args, **kwargs)
+            intake_validated.set()
+            return device
+
+        with patch.object(scan_results, "_validate_device", side_effect=observed), ThreadPoolExecutor(2) as pool:
+            for device in (self.device, current):
+                held.clear()
+                allow_commit.clear()
+                intake_validated.clear()
+                writer = pool.submit(revoke, device.pk)
+                try:
+                    self.assertTrue(held.wait(10))
+                    acquired = timezone.now()
+                    page = tests_scan_results.signed_capture(self.page(), self.batch, self.device, acquired)
+                    intake = pool.submit(submit, page)
+                    self.assertTrue(intake_validated.wait(10))
+                    with self.assertRaises(TimeoutError):
+                        intake.result(timeout=0.3)
+                finally:
+                    allow_commit.set()
+                self.assertLess(writer.result(timeout=10), acquired)
+                received = intake.result(timeout=10)
+                if device.pk == self.device.pk:
+                    self.assertEqual(received.status_code, 200, received.content)
+                    result = review.review_results(self.assessment).get(pk=page["id"])
+                    self.assertIsNone(result.capture_recovery_confirmed)
+                    self.assertEqual(self.send([page]).status_code, 401)
+                else:
+                    self.assertEqual(received.status_code, 401, received.content)
+                    self.assertEqual(ScanResult.objects.count(), 1)
 
     def test_image_only_replacement_commits_before_review_revalidation(self):
         from django.db import transaction
@@ -300,14 +384,66 @@ class ReviewMigrationTests(ReviewFixture, Stage4TransactionTestCase):
             MigrationExecutor(connection).migrate(previous)
             self.assertNotIn(ScanReviewRevision._meta.db_table, connection.introspection.table_names())
         finally:
-            MigrationExecutor(connection).migrate(current)
+            MigrationExecutor(connection).migrate([("assessment_checking", "0010_capture_recovery_review")])
         result = self.capture(self.page())
         revision = review.save_review(self.faculty, "FACULTY", self.assessment.pk, result.pk, 0, "ABCD", "Verified")
         try:
+            MigrationExecutor(connection).migrate(current)
             with CaptureQueriesContext(connection) as queries:
                 with self.assertRaises(IrreversibleError):
                     MigrationExecutor(connection).migrate(previous)
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0007_grade_posting")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0010_capture_recovery_review")])
         self.assertFalse(any(item["sql"].lstrip().upper().startswith(("DROP ", "ALTER ")) for item in queries))
         self.assertEqual(ScanReviewRevision.objects.get(pk=revision.pk).answers, "ABCD")
+
+
+    def test_capture_migration_reversal_preserves_populated_history(self):
+        from datetime import timedelta
+        from django.db.migrations.exceptions import IrreversibleError
+        from django.db.migrations.executor import MigrationExecutor
+        from django.utils import timezone
+        from .models import ScanCapture
+
+        previous = [("assessment_checking", "0008_scandesk_launch_rendezvous")]
+        current = [("assessment_checking", "0010_capture_recovery_review")]
+        try:
+            MigrationExecutor(connection).migrate(previous)
+            self.assertNotIn(ScanCapture._meta.db_table, connection.introspection.table_names())
+        finally:
+            MigrationExecutor(connection).migrate(current)
+        self.device.activated_at = timezone.now() - timedelta(hours=1)
+        self.device.activation_origin = "https://testserver"
+        self.device.save(update_fields=["activated_at", "activation_origin"])
+        page = tests_scan_results.signed_capture(self.page(), self.batch, self.device,
+                                                 timezone.now() - timedelta(minutes=30))
+        self.capture(page)
+        try:
+            with self.assertRaises(IrreversibleError):
+                MigrationExecutor(connection).migrate(previous)
+        finally:
+            MigrationExecutor(connection).migrate(current)
+        self.assertEqual(ScanCapture.objects.count(), 1)
+
+    def test_recovery_migration_preserves_confirmation_history(self):
+        from django.db.migrations.exceptions import IrreversibleError
+        from django.db.migrations.executor import MigrationExecutor
+
+        previous = [("assessment_checking", "0009_scan_capture_provenance")]
+        current = [("assessment_checking", "0010_capture_recovery_review")]
+        result = self.capture(self.page())
+        review.save_review(self.faculty, "FACULTY", self.assessment.pk, result.pk, 0, "ABCD", "Answer review")
+        try:
+            MigrationExecutor(connection).migrate(previous)
+        finally:
+            MigrationExecutor(connection).migrate(current)
+        older = ScanReviewRevision.objects.get(result=result)
+        self.assertFalse(older.capture_recovery_confirmed)
+        confirmation = review.save_review(self.faculty, "FACULTY", self.assessment.pk, result.pk, 1,
+                                          "ABCD", "Compared the original", confirm_capture=True)
+        try:
+            with self.assertRaises(IrreversibleError):
+                MigrationExecutor(connection).migrate(previous)
+        finally:
+            MigrationExecutor(connection).migrate(current)
+        self.assertTrue(ScanReviewRevision.objects.get(pk=confirmation.pk).capture_recovery_confirmed)

@@ -1,8 +1,10 @@
 """Bounded, immutable intake for recognition performed by ScanDesk."""
 import hashlib
+import hmac
 import json
 import re
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 
 from django.db import IntegrityError, connection, transaction
 from django.db.models import Q
@@ -16,14 +18,19 @@ from apps.enrollment.models import Enrollment
 from apps.students.models import Student
 
 from . import services
-from .models import AnswerSheetIssue, ScanResult
+from .models import AnswerSheetIssue, ScanCapture, ScanDevice, ScanResult
 from .scan_identity import PageReservations, lock_batch
 from .scan_storage import MAX_BYTES
-from .scan_views import DIGEST, ScanError, _api, _device, _require_intake_socket, _require_scope, _uuid
+from .scan_views import (
+    DIGEST, ScanError, _api, _device, _request_credentials, _require_intake_socket,
+    _require_scope, _uuid, _validate_device, scan_origin,
+)
 
 MAX_REQUEST = 128 * 1024
 MAX_PAGES = 10
 ENGINE_VERSIONS = ("1.4.2", "1.4.3")
+CAPTURE_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+CAPTURE_MAX_REPORTED_MS = (datetime(9999, 1, 1, tzinfo=UTC) - CAPTURE_EPOCH) // timedelta(milliseconds=1)
 KEYS = {"id", "page", "slot", "prior", "qr", "image_sha256", "bytes", "worker", "layout", "count", "marks"}
 
 
@@ -35,6 +42,7 @@ class Submission:
     issue_public_id: object
     data: dict
     digest: str
+    capture_device: object = None
 
 
 def _unique_object(pairs):
@@ -69,7 +77,7 @@ def _parse(request):
 
 
 def _parse_page(page):
-    if type(page) is not dict or set(page) != KEYS:
+    if type(page) is not dict or set(page) not in (KEYS, KEYS | {"capture"}):
         raise ValueError
     if (type(page["slot"]) is not int or not 0 < page["slot"] <= 999999
             or type(page["bytes"]) is not int or not 0 < page["bytes"] <= MAX_BYTES
@@ -97,7 +105,19 @@ def _parse_page(page):
     prior = _uuid(page["prior"]) if page["prior"] is not None else None
     if prior == identifier:
         raise ValueError
-    return Submission(result, identifier, prior, None, page, hashlib.sha256(canonical).hexdigest())
+    capture_device = None
+    if "capture" in page:
+        capture = page["capture"]
+        if (type(capture) is not dict or set(capture) != {"v", "device", "time", "proof"}
+                or type(capture["v"]) is not int or capture["v"] != 1
+                or type(capture["time"]) is not int or not 0 < capture["time"] < CAPTURE_MAX_REPORTED_MS
+                or not isinstance(capture["proof"], str) or not DIGEST.fullmatch(capture["proof"])):
+            raise ValueError
+        try:
+            capture_device = _uuid(capture["device"])
+        except ScanError:
+            raise ValueError from None
+    return Submission(result, identifier, prior, None, page, hashlib.sha256(canonical).hexdigest(), capture_device)
 
 
 def _lock_rows(model, keys):
@@ -201,11 +221,66 @@ def _validate_chain_bindings(reservations, initial, fresh, issues):
     return recognized_successors
 
 
+def _lock_capture_devices(request, submissions):
+    claimed = {row.capture_device for row in submissions if row.capture_device is not None}
+    if not claimed:
+        return _device(request, lock=True, check_scope=False), {}
+    key, secret = _request_credentials(request)
+    if claimed == {key}:
+        device = _device(request, lock=True, check_scope=False)
+        if device.activation_origin != scan_origin(request):
+            raise ScanError(422, "capture_authorization_mismatch")
+        return device, {key: device}
+
+    # Authenticate before locking any other device. Lock only the authorized
+    # scope, in the same primary key order as credential replacement.
+    candidate = ScanDevice.objects.select_related("operator").filter(pk=key).first()
+    candidate = _validate_device(request, candidate, secret, check_scope=False)
+    origin = scan_origin(request)
+    if candidate.activation_origin != origin:
+        raise ScanError(422, "capture_authorization_mismatch")
+    devices = {row.pk: row for row in ScanDevice.objects.select_for_update().filter(
+        pk__in=claimed | {key}, assessment_id=candidate.assessment_id, operator_id=candidate.operator_id,
+        portal=candidate.portal, activation_origin=origin, activated_at__isnull=False,
+    ).order_by("pk")}
+    return _validate_device(request, devices.get(key), secret, check_scope=False), devices
+
+
+def _capture_inserts(batch_id, fresh, initial, sources):
+    claimed = [row for row in fresh if row.capture_device is not None]
+    if not claimed:
+        return []
+    # The proof binds the reported time and image to a credential. It cannot
+    # establish when the page was captured or when the proof was generated.
+    retained = ScanCapture.objects.in_bulk(row.page for row in claimed if row.page in initial)
+    inserts = []
+    for row in claimed:
+        data = row.data
+        capture = data["capture"]
+        captured_at = CAPTURE_EPOCH + timedelta(milliseconds=capture["time"])
+        source = sources.get(row.capture_device)
+        if source is None or not DIGEST.fullmatch(source.credential_digest):
+            raise ScanError(422, "capture_authorization_mismatch")
+        fields = ("tmp-scandesk-capture-v1", str(source.pk), str(batch_id), str(row.page),
+                  str(data["slot"]), str(row.prior) if row.prior else "-", data["image_sha256"],
+                  str(data["bytes"]), str(capture["time"]))
+        expected = hmac.digest(bytes.fromhex(source.credential_digest), "\n".join(fields).encode("ascii"), "sha256").hex()
+        if not constant_time_compare(expected, capture["proof"]):
+            raise ScanError(422, "invalid_capture_proof")
+        if row.page in initial:
+            original = retained.get(row.page)
+            if original is None or (original.device_id, original.captured_at) != (source.pk, captured_at):
+                raise ScanError(409, "capture_provenance_conflict")
+            continue
+        inserts.append(ScanCapture(page_id=row.page, device=source, captured_at=captured_at))
+    return inserts
+
+
 def _ingest(request, batch_id, submissions):
     with transaction.atomic():
         # Serialize device revocation, then use the existing offering-first academic
         # lock order. All expensive untrusted parsing takes place before these locks.
-        device = _device(request, lock=True, check_scope=False)
+        device, capture_devices = _lock_capture_devices(request, submissions)
         assessment = device.assessment
         offering = CourseOffering.objects.select_for_update(
             nowait=connection.features.has_select_for_update_nowait,
@@ -249,6 +324,7 @@ def _ingest(request, batch_id, submissions):
                 raise ScanError(409, "invalid_replacement_lineage")
             initial[result.page_id] = result
         recognized_successors = _validate_chain_bindings(reservations, initial, fresh, issues)
+        captures = _capture_inserts(batch_id, fresh, initial, capture_devices)
         inserts = []
         for row in fresh:
             data = row.data
@@ -269,6 +345,8 @@ def _ingest(request, batch_id, submissions):
             existing[result.id] = result
             inserts.append(result)
         reservations.persist()
+        if captures:
+            ScanCapture.objects.bulk_create(captures)
         # Parent rows must exist before their descendants on non-deferrable engines.
         inserted_ids = {result.id for result in inserts}
         roots = [result for result in inserts if result.replaces_id not in inserted_ids and result.rerun_of_id not in inserted_ids]

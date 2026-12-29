@@ -20,6 +20,19 @@ class ScanDevice(models.Model):
     expires_at = models.DateTimeField()
     activated_at = models.DateTimeField(null=True)
     revoked_at = models.DateTimeField(null=True)
+    activation_origin = models.CharField(max_length=255, blank=True)
+
+
+class ScanLaunchAttempt(models.Model):
+    """Short-lived rendezvous for the original browser and the native listener."""
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    challenge = models.CharField(max_length=64)
+    state = models.CharField(max_length=43)
+    port = models.PositiveIntegerField()
+    expires_at = models.DateTimeField(db_index=True)
+    consumed_at = models.DateTimeField(null=True)
+
 
 
 class ScanBatch(ImmutableEvidence):
@@ -83,3 +96,11 @@ class ScanPage(ImmutableEvidence):
                                               | models.Q(root_marker__isnull=True, replaces__isnull=False)),
                                    name="ac_page_root_marker"),
         ]
+
+
+class ScanCapture(ImmutableEvidence):
+    """Credential-bound provenance and workstation-reported time for a physical page."""
+
+    page = models.OneToOneField(ScanPage, primary_key=True, on_delete=models.PROTECT)
+    device = models.ForeignKey(ScanDevice, on_delete=models.PROTECT)
+    captured_at = models.DateTimeField()

@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 
 import hashlib
 import io
@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.conf import settings
-from django.db import close_old_connections, connection, connections
+from django.db import OperationalError, close_old_connections, connection, connections
 from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, TransactionTestCase, override_settings, skipUnlessDBFeature
@@ -119,15 +119,15 @@ class ScanDeskTests(Stage4TestCase):
         self.assertFalse(ScanReceipt.objects.exists())
 
     def launch_approval(self):
-        from html import unescape
-        from urllib.parse import parse_qs, urlsplit
+        from django.core import signing
+        from .scan_launch import INTENT_SALT
 
         verifier = secrets.token_urlsafe(32)
         challenge = hashlib.sha256(verifier.encode("ascii")).hexdigest()
         state = secrets.token_urlsafe(32)
-        devices = self.browser.get(self.device_url, secure=True)
-        link = unescape(re.search(rb'href="(tmp-scandesk://open[^"]+)"', devices.content)[1].decode())
-        intent = parse_qs(urlsplit(link).query)["intent"][0]
+        self.browser.get(self.device_url, secure=True)
+        intent = signing.dumps(["https://testserver", self.faculty.pk, self.assessment.pk,
+                                self.tenant.pk, self.campus.pk], salt=INTENT_SALT)
         url = reverse("assessment_checking_faculty:scan_launch", args=[self.assessment.pk])
         data = dict(port="51123", state=state, challenge=challenge, intent=intent)
         consent = self.browser.get(url, data, secure=True)
@@ -209,6 +209,108 @@ class ScanDeskTests(Stage4TestCase):
         self.enable()
         ScanDevice.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
         self.assertEqual(self.api.post(self.activate_url, secure=True, **headers).status_code, 401)
+
+    def modern_ticket(self, browser=None):
+        from urllib.parse import parse_qs, urlsplit
+        browser = browser or self.browser
+        connect = reverse("assessment_checking_faculty:scan_connect", args=[self.assessment.pk])
+        page = browser.get(connect, secure=True)
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Approve connection")
+        ticket = page.context["ticket"]
+        launch = parse_qs(urlsplit(page.context["launch"]).query)
+        self.assertEqual(launch["intent"], [ticket])
+        self.assertEqual(launch["tenant"], [str(self.tenant.pk)])
+        poll = page.context["poll_url"]
+        verifier = secrets.token_urlsafe(32)
+        ready = dict(ticket=ticket, port="51123", state=secrets.token_urlsafe(32),
+                     challenge=hashlib.sha256(verifier.encode("ascii")).hexdigest())
+        return connect, poll, ready, verifier
+
+    def csrf_post(self, browser, url, data):
+        return browser.post(url, data, secure=True, HTTP_ORIGIN="https://testserver",
+                            HTTP_X_CSRFTOKEN=browser.cookies["csrftoken"].value)
+
+    def modern_grant(self):
+        connect, poll, ready, verifier = self.modern_ticket()
+        announce = reverse("scandesk_api:launch_announce")
+        self.assertFalse(self.csrf_post(self.browser, poll, {"ticket": ready["ticket"]}).json()["ready"])
+        with override_settings(ALLOWED_HOSTS=["testserver", "other.test"]):
+            self.assertEqual(self.api.post(announce, ready, secure=True, HTTP_HOST="other.test").status_code, 403)
+        self.assertEqual(self.api.post(announce, ready, secure=True).status_code, 200)
+        self.assertEqual(self.api.post(announce, {**ready, "port": "51124"}, secure=True).status_code, 403)
+        self.assertTrue(self.csrf_post(self.browser, poll, {"ticket": ready["ticket"]}).json()["ready"])
+        other_browser = Client(enforce_csrf_checks=True)
+        other_browser.force_login(self.faculty)
+        other_browser.get(connect, secure=True)
+        self.assertEqual(self.csrf_post(other_browser, poll, {"ticket": ready["ticket"]}).status_code, 403)
+        self.assertEqual(self.csrf_post(other_browser, connect, {"ticket": ready["ticket"]}).status_code, 403)
+        response = self.csrf_post(self.browser, connect, {"ticket": ready["ticket"]})
+        self.assertEqual(response.status_code, 200)
+        grant = response.context["grant"]
+        self.assertNotIn(grant, str(response.headers))
+        self.assertEqual(response.context["callback"], "http://127.0.0.1:51123/scandesk/callback")
+        self.assertFalse(self.csrf_post(self.browser, poll, {"ticket": ready["ticket"]}).json()["ready"])
+        self.assertEqual(self.csrf_post(self.browser, connect, {"ticket": ready["ticket"]}).status_code, 403)
+        self.assertEqual(self.api.post(announce, ready, secure=True).status_code, 403)
+        return grant, verifier
+
+    def test_same_browser_rendezvous_and_proven_replacement(self):
+        old = self.activate()
+        other_workstation = self.activate()
+        grant, verifier = self.modern_grant()
+        second_grant, second_verifier = self.modern_grant()
+        headers = dict(HTTP_AUTHORIZATION=f"Bearer {grant}", HTTP_X_SCAN_LAUNCH_VERIFIER=verifier,
+                       HTTP_X_SCAN_DEVICE_SECRET=secrets.token_urlsafe(32))
+        old_id, old_secret = old.split(".")
+        wrong_proof = old_id + "." + secrets.token_urlsafe(32)
+        self.assertEqual(self.api.post(self.activate_url, secure=True, HTTP_X_SCAN_PREDECESSOR=wrong_proof,
+                                       **headers).status_code, 409)
+        with patch("apps.assessment_checking.scan_views.services._audit",
+                   side_effect=[None, OperationalError("synthetic rollback")]):
+            self.assertEqual(self.api.post(self.activate_url, secure=True, HTTP_X_SCAN_PREDECESSOR=old,
+                                           **headers).status_code, 503)
+        self.assertIsNone(ScanDevice.objects.get(pk=grant.split(".")[0]).activated_at)
+        self.assertIsNone(ScanDevice.objects.get(pk=old_id).revoked_at)
+        response = self.api.post(self.activate_url, secure=True, HTTP_X_SCAN_PREDECESSOR=old, **headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["replacement_supported"])
+        self.assertEqual(self.api.get(self.status_url, secure=True, HTTP_AUTHORIZATION=f"Bearer {old}").status_code, 401)
+        self.assertEqual(self.api.get(self.status_url, secure=True,
+                                      HTTP_AUTHORIZATION=f"Bearer {other_workstation}").status_code, 200)
+        new_secret = grant.split(".")[0] + "." + headers["HTTP_X_SCAN_DEVICE_SECRET"]
+        self.assertEqual(self.api.get(self.status_url, secure=True,
+                                      HTTP_AUTHORIZATION=f"Bearer {new_secret}").status_code, 200)
+        self.assertEqual(self.api.post(self.activate_url, secure=True, HTTP_X_SCAN_PREDECESSOR=old,
+                                       **headers).status_code, 401)
+        competition = dict(headers, HTTP_AUTHORIZATION=f"Bearer {second_grant}",
+                           HTTP_X_SCAN_LAUNCH_VERIFIER=second_verifier)
+        self.assertEqual(self.api.post(self.activate_url, secure=True, HTTP_X_SCAN_PREDECESSOR=old,
+                                       **competition).status_code, 409)
+        self.assertIsNone(ScanDevice.objects.get(pk=second_grant.split(".")[0]).activated_at)
+
+    def test_device_management_distinguishes_active_pending_expired_and_revoked(self):
+        token = self.activate()
+        expired = self.pair()
+        revoked = self.pair()
+        self.pair()
+        ScanDevice.objects.filter(pk=expired.split(".")[0]).update(expires_at=timezone.now() - timedelta(seconds=1))
+        ScanDevice.objects.filter(pk=revoked.split(".")[0]).update(revoked_at=timezone.now())
+        page = self.browser.get(self.device_url, secure=True)
+        for label in ("Connected", "Awaiting approval", "Expired", "Revoked"):
+            self.assertContains(page, label)
+        self.assertNotContains(page, token)
+
+    def test_rendezvous_expires_and_rejects_invalid_announcement(self):
+        connect, poll, ready, _ = self.modern_ticket()
+        announce = reverse("scandesk_api:launch_announce")
+        self.assertEqual(self.api.post(announce, {**ready, "port": "80"}, secure=True).status_code, 403)
+        self.assertEqual(self.api.post(announce, ready).status_code, 403)
+        with patch("django.core.signing.time.time", return_value=timezone.now().timestamp() + 121):
+            self.assertEqual(self.api.post(announce, ready, secure=True).status_code, 403)
+            self.assertEqual(self.csrf_post(self.browser, poll, {"ticket": ready["ticket"]}).status_code, 403)
+            self.assertEqual(self.csrf_post(self.browser, connect, {"ticket": ready["ticket"]}).status_code, 403)
+        self.assertFalse(ScanDevice.objects.exists())
 
     def test_expired_revoked_and_account_change(self):
         expired_code = self.pair()
@@ -383,7 +485,90 @@ class ScanMigrationTests(TransactionTestCase):
                                  for row in captured.captured_queries))
             self.assertTrue(tables <= set(connection.introspection.table_names()))
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0007_grade_posting")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0010_capture_recovery_review")])
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
+class ScanReplacementConcurrencyTest(TransactionTestCase):
+    make_course = Stage4TestCase.make_course
+    make_cycle = Stage4TestCase.make_cycle
+    make_user = Stage4TestCase.make_user
+
+    def setUp(self):
+        Stage4TestCase.setUpTestData.__func__(type(self))
+        code = services.ADMIN_PERMISSION
+        Permission.objects.get_or_create(code=code, defaults={"module": "assessment_checking", "action": "delegate"})
+        self.actor = self.make_user("pair-race", self.department, ("admin_portal.access", code))
+        SystemSettingService.set("FEATURE_ASSESSMENT_CHECKING_ENABLED", True, tenant_id=self.tenant.pk, value_type="BOOL")
+        offering = self.make_course().offering_snapshots.get().offering
+        self.assessment = services.register(self.actor, offering.pk, portal="ADMIN",
+                                            title="Concurrent credential replacement", question_count=1, answers="B")
+
+    def test_two_connections_replacing_the_same_predecessor(self):
+        from . import scan_views
+
+        origin = "https://testserver"
+        old_secret = secrets.token_urlsafe(32)
+        common = dict(assessment=self.assessment, operator=self.actor, portal="ADMIN", label="Synthetic race",
+                      account_stamp=scan_views._digest(self.actor.get_session_auth_hash()))
+        old = ScanDevice.objects.create(**common, credential_digest=scan_views._digest(old_secret),
+                                        expires_at=timezone.now() + timedelta(hours=1),
+                                        activated_at=timezone.now(), activation_origin=origin)
+        attempts = []
+        for _ in range(2):
+            secret, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+            row = ScanDevice.objects.create(**common, expires_at=timezone.now() + timedelta(minutes=2),
+                credential_digest=scan_views.bound_activation_digest(scan_views._digest(verifier), secret, origin))
+            attempts.append((row.pk, dict(HTTP_AUTHORIZATION=f"Bearer {row.pk}.{secret}",
+                HTTP_X_SCAN_DEVICE_SECRET=secrets.token_urlsafe(32), HTTP_X_SCAN_LAUNCH_VERIFIER=verifier,
+                HTTP_X_SCAN_PREDECESSOR=f"{old.pk}.{old_secret}")))
+        held, competing, release = Event(), Event(), Event()
+        first, second = attempts
+        original_audit = services._audit
+        original_credentials = scan_views._request_credentials
+
+        def audited(actor, portal, offering, action, obj, **metadata):
+            original_audit(actor, portal, offering, action, obj, **metadata)
+            if obj.pk == first[0] and action == "AC_SCAN_DEVICE_ACTIVATED":
+                held.set()
+                if not release.wait(timeout=10):
+                    raise RuntimeError("fixture did not release the first activation")
+
+        def credentials(request):
+            parsed = original_credentials(request)
+            if parsed[0] == second[0]:
+                competing.set()
+            return parsed
+
+        def activate(headers):
+            close_old_connections()
+            try:
+                connection.ensure_connection()
+                handle = id(connection.connection)
+                response = Client().post(reverse("scandesk_api:activate"), secure=True, **headers)
+                return handle, response.status_code
+            finally:
+                connections["default"].close()
+
+        with patch.object(services, "_audit", side_effect=audited), patch.object(
+            scan_views, "_request_credentials", side_effect=credentials
+        ), ThreadPoolExecutor(max_workers=2) as workers:
+            left = workers.submit(activate, first[1])
+            try:
+                self.assertTrue(held.wait(timeout=10))
+                right = workers.submit(activate, second[1])
+                self.assertTrue(competing.wait(timeout=10))
+            finally:
+                release.set()
+            first_handle, first_status = left.result(timeout=10)
+            second_handle, second_status = right.result(timeout=10)
+        self.assertNotEqual(first_handle, second_handle)
+        self.assertEqual(first_status, 200)
+        self.assertIn(second_status, (409,) if connection.features.has_select_for_update else (409, 503))
+        old.refresh_from_db()
+        self.assertIsNotNone(old.revoked_at)
+        self.assertIsNone(ScanDevice.objects.get(pk=second[0]).activated_at)
+        self.assertEqual(Client().post(reverse("scandesk_api:activate"), secure=True, **second[1]).status_code, 409)
 
 
 @skipUnlessDBFeature("has_select_for_update")

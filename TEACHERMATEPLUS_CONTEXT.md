@@ -2411,3 +2411,25 @@ This is an uncommitted integration candidate based on production main 7c91313875
 ### ScanDesk 0.5.3 pairing candidate
 
 The faculty-only Open ScanDesk action starts a browser-approved loopback handoff. Existing ScanDevice records store 60-second, origin- and verifier-bound one-use grants. The activated credential and queue scope use the same established controls. No model or migration changes. Workstation protocol and exact HTTPS origin provisioning are documented in docs/SCANDESK_FACULTY_GUIDE.md.
+
+### Gate 5H assessment-specific pairing and workspace
+
+ScanDesk 0.5.4 registers its loopback listener with a short-lived server rendezvous tied to the originating authenticated browser session. Only the original faculty session can complete the approved handoff, and the native worker redeems the grant with its private verifier. The new additive migration 0008 creates the ephemeral rendezvous table and records credential activation origins. The atomic replacement path verifies both credentials and their scope, then revokes only the provided predecessor. Legacy origins are left blank. Existing academic records, grants, audit history and queue IDs are retained. Application rollback should retain 0008 and its recorded origin evidence.
+
+### Gate 5H posting target and scan provenance
+
+Posting binds the existing signed activity snapshot and presents its title, ID, period, component, subcomponent where applicable and maximum on the selector and confirmation. The trace summary covers the selected results. ScanResult.created_at is the server's structured result receipt time. Selective evidence uses ScanReceipt.stored_at only for image storage events. Neither identifies scanner operator or physical capture time. Those are unavailable to the staging and production server under the current ScanDesk contract. Capture-time support requires separate approval for workstation-reported acquisition timestamps, authenticated capture operator attribution and optional, immutable per-physical-page metadata. Existing rows would remain unfilled. No schema or scoring change in this remediation.
+
+### Gate 5H immutable capture provenance
+
+ScanDesk 0.5.5 timestamps each TWAIN transfer at arrival and seals the acquisition claim to the exact batch, physical page, sequence, predecessor, PNG checksum and length. The device proof and timestamp survive restart in the local manifest and DPAPI-protected recognition queue. New capture requires a current saved authorization, including refreshed portal scope. ScanDesk 0.5.6 retains the device report on an in-flight transfer even if the connection expires during acquisition. Recognition reruns reuse the physical capture, and physical rescans receive a new page identity and timestamp.
+
+Server intake requires current scoped authorization and validates the device proof, physical page and academic binding. It locks involved devices in primary-key order. A retired source credential can identify the origin of a report. Its HMAC has no independent timing evidence and does not identify the person at the scanner. A reported time never establishes historical authorization. Legacy result and image intake remain supported. Every ScanDesk result requires explicit capture approval in its latest complete review revision before official posting, including results with legacy or missing capture metadata. Prior posted receipts retain their history.
+
+Migration 0009 adds one immutable row per physical page. The non-null capture timestamp has no default or index. The page primary key and device foreign key support identity lookups. Unsupported historical provenance remains absent. Migration 0010 adds an immutable recovery confirmation flag to review revisions. It defaults to false, and true requires zero unresolved responses. Retain migrations 0009 and 0010 when their evidence exists. Disable Assessment Checking posting before rolling back to an application version without the capture review gate. Preserve manifests and protected queues.
+
+### Gate 5H Assessment Checking bulk verification
+
+The review workspace shows Ready for verification, Needs review, On hold, Confirmed and Posted. Ready results can be checked from the workspace and confirmed together. Select All Eligible applies to the ready results displayed by the current filters. Other states remain paginated and exceptions appear first. Ordinary results require an explicit selection, one shared evidence description and an initially unchecked declaration.
+
+A signed workspace snapshot binds selected result IDs and revision numbers to the actor, portal and assessment. TMP rechecks access, current revision, posting history and eligibility under offering, batch, enrollment and student locks. It appends per-result revisions through the existing migration 0010 model and writes one scoped batch audit event listing the confirmed revisions. The action skips stale or held results, and replay cannot duplicate an approval. Academic approval leaves historical capture authorization unverified. Final posting still requires its own undertaking.

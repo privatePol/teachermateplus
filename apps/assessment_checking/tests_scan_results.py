@@ -1,5 +1,6 @@
 """Focused ScanDesk local-recognition transport and performance fixtures."""
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -8,12 +9,12 @@ import uuid
 from time import perf_counter
 
 from django.core.exceptions import ValidationError
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.test import Client, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from apps.academics.models import FacultyAssignment
 from apps.core.services.settings import SystemSettingService
@@ -23,8 +24,18 @@ from apps.departmental_exams import tests_personalized_answer_sheets as fixtures
 from apps.rbac.models import Permission, UserPermission
 
 from . import services
-from .models import ScanDevice, ScanReceipt, ScanResult
+from .models import ScanCapture, ScanDevice, ScanPage, ScanReceipt, ScanResult
 from .scan_views import _digest
+
+
+def signed_capture(page, batch, device, acquired):
+    timestamp = int(acquired.timestamp() * 1000)
+    message = "\n".join((
+        "tmp-scandesk-capture-v1", str(device.pk), str(batch), page["page"], str(page["slot"]),
+        page["prior"] or "-", page["image_sha256"], str(page["bytes"]), str(timestamp),
+    )).encode("ascii")
+    tag = hmac.new(bytes.fromhex(device.credential_digest), message, "sha256").hexdigest()
+    return {**page, "capture": {"v": 1, "device": str(device.pk), "time": timestamp, "proof": tag}}
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
@@ -73,6 +84,152 @@ class ScanResultTests(Stage4TestCase):
                                 data=raw, content_type="application/json", secure=secure,
                                 HTTP_AUTHORIZATION=self.bearer if bearer is None else bearer,
                                 HTTP_X_SCAN_RESULT_SHA256=digest or hashlib.sha256(raw).hexdigest(), **headers)
+
+    def enable_capture_proof(self, at):
+        self.device.activation_origin = "https://testserver"
+        self.device.activated_at = at
+        self.device.save(update_fields=["activation_origin", "activated_at"])
+
+    def test_capture_proof_and_idempotency_preserve_physical_history(self):
+        acquired = timezone.now() - timedelta(minutes=3)
+        self.enable_capture_proof(acquired - timedelta(minutes=1))
+        issue, original = self.make_page()
+        page = signed_capture(original, self.batch, self.device, acquired)
+        first = self.send([page])
+        self.assertEqual(first.status_code, 200, first.content)
+        self.assertEqual(first.json(), self.send([page]).json())
+        capture = ScanCapture.objects.get()
+        self.assertEqual(capture.device.operator_id, self.faculty.pk)
+        self.assertEqual(capture.device.assessment_id, self.assessment.pk)
+        self.assertEqual(capture.captured_at, datetime.fromtimestamp(page["capture"]["time"] / 1000, UTC))
+        self.assertLess(capture.captured_at, ScanResult.objects.get().created_at)
+
+        rerun = dict(page, id=str(uuid.uuid4()), worker="1.4.3")
+        self.assertEqual(self.send([rerun]).status_code, 200)
+        self.assertEqual(self.send([dict(original, id=str(uuid.uuid4()))]).status_code, 200)
+        self.assertEqual(ScanCapture.objects.count(), 1)
+        changed = signed_capture(rerun, self.batch, self.device, acquired + timedelta(seconds=1))
+        self.assertEqual(self.send([dict(changed, id=str(uuid.uuid4()))]).json()["error"], "capture_provenance_conflict")
+        for mutate in (
+            lambda: ScanCapture.objects.filter(pk=capture.pk).update(captured_at=timezone.now()),
+            lambda: ScanCapture.objects.filter(pk=capture.pk).delete(),
+        ):
+            with self.assertRaises(ValidationError):
+                mutate()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            ScanCapture(page_id=capture.pk, device=self.device, captured_at=timezone.now()).save()
+        capture.refresh_from_db()
+        self.assertEqual(capture.captured_at, datetime.fromtimestamp(page["capture"]["time"] / 1000, UTC))
+
+        _, replacement = self.make_page(issue=issue, prior=original["page"])
+        replacement = signed_capture(replacement, self.batch, self.device, acquired + timedelta(minutes=1))
+        saved = self.send([replacement])
+        self.assertEqual(saved.status_code, 200, saved.content)
+        self.assertEqual(ScanCapture.objects.count(), 2)
+        self.assertGreater(ScanCapture.objects.get(pk=replacement["page"]).captured_at, capture.captured_at)
+
+    def test_capture_claim_scope_and_tampering_are_atomic(self):
+        now = timezone.now()
+        self.enable_capture_proof(now - timedelta(minutes=2))
+        _, page = self.make_page()
+        _, next_page = self.make_page(number=2)
+        first = signed_capture(page, self.batch, self.device, now - timedelta(minutes=1))
+        next_valid = signed_capture(next_page, self.batch, self.device, now - timedelta(minutes=1))
+        impostor = ScanDevice.objects.create(
+            assessment=self.assessment, operator=self.make_user("different-capture-operator", self.department, ()),
+            portal="FACULTY", label="Other operator", activation_origin="https://testserver",
+            activated_at=now - timedelta(hours=1), expires_at=now + timedelta(hours=1),
+            credential_digest=_digest("a" * 43), account_stamp="",
+        )
+        for invalid, error in (
+            (dict(first, image_sha256="f" * 64), "invalid_capture_proof"),
+            (dict(first, capture={**first["capture"], "operator": self.faculty.pk}), "invalid_recognition_payload"),
+            (signed_capture(page, uuid.uuid4(), self.device, now), "invalid_capture_proof"),
+            (signed_capture(page, self.batch, impostor, now), "capture_authorization_mismatch"),
+        ):
+            with self.subTest(error=error):
+                rejected = self.send([next_valid, invalid])
+                self.assertEqual(rejected.status_code, 422, rejected.content)
+                self.assertEqual(rejected.json()["error"], error)
+                self.assertFalse(ScanPage.objects.exists())
+                self.assertFalse(ScanResult.objects.exists())
+                self.assertFalse(ScanCapture.objects.exists())
+        ahead = signed_capture(page, self.batch, self.device, now + timedelta(days=2))
+        behind = signed_capture(next_page, self.batch, self.device, now - timedelta(days=2))
+        accepted = self.send([ahead, behind])
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+        self.assertEqual(ScanCapture.objects.count(), 2)
+        self.assertGreater(ScanCapture.objects.get(pk=page["page"]).captured_at, ScanResult.objects.get(pk=page["id"]).created_at)
+
+    def test_offline_and_backdated_proofs_require_current_scoped_sync_and_capture_review(self):
+        from .review import review_results
+
+        now = timezone.now()
+        source = self.device
+        self.enable_capture_proof(now - timedelta(hours=2))
+        replacement_secret = secrets.token_urlsafe(32)
+        renewed = ScanDevice.objects.create(
+            assessment=self.assessment, operator=self.faculty, portal="FACULTY", label="Replacement",
+            activated_at=now - timedelta(minutes=4), expires_at=now + timedelta(hours=12),
+            activation_origin=source.activation_origin, credential_digest=_digest(replacement_secret),
+            account_stamp=source.account_stamp,
+        )
+        bearer = f"Bearer {renewed.pk}.{replacement_secret}"
+        _, page = self.make_page()
+        offline = signed_capture(page, self.batch, source, now - timedelta(minutes=20))
+        source.revoked_at = now
+        source.save(update_fields=["revoked_at"])
+        _, page_after_revocation = self.make_page(number=2)
+        after_revocation = signed_capture(page_after_revocation, self.batch, source, now - timedelta(minutes=20))
+        expiry_secret = secrets.token_urlsafe(32)
+        expired = ScanDevice.objects.create(
+            assessment=self.assessment, operator=self.faculty, portal="FACULTY", label="Expired device",
+            activated_at=now - timedelta(hours=2), expires_at=now - timedelta(minutes=10),
+            activation_origin=source.activation_origin, credential_digest=_digest(expiry_secret),
+            account_stamp=source.account_stamp,
+        )
+        _, page_after_expiry = self.make_page(number=3)
+        after_expiry = signed_capture(page_after_expiry, self.batch, expired, now - timedelta(minutes=20))
+        self.assertEqual(self.send([after_revocation]).status_code, 401)
+        self.assertEqual(self.send([after_expiry], bearer=f"Bearer {expired.pk}.{expiry_secret}").status_code, 401)
+
+        rows = [offline, after_revocation, after_expiry]
+        first = self.send(rows, bearer=bearer)
+        self.assertEqual(first.status_code, 200, first.content)
+        self.assertEqual(first.json(), self.send(rows, bearer=bearer).json())
+        self.assertEqual(set(ScanResult.objects.values_list("device_id", flat=True)), {renewed.pk})
+        self.assertEqual(ScanCapture.objects.count(), 3)
+        self.assertEqual(ScanCapture.objects.get(pk=page_after_revocation["page"]).device_id, source.pk)
+        self.assertEqual(ScanCapture.objects.get(pk=page_after_expiry["page"]).device_id, expired.pk)
+        self.assertEqual(set(review_results(self.assessment).values_list("capture_recovery_confirmed", flat=True)), {None})
+
+        other = services.register(self.faculty, self.offering.pk, portal="FACULTY",
+                                  title="Other assessment", question_count=75, answers="A" * 75)
+        wrong = ScanDevice.objects.create(
+            assessment=other, operator=self.faculty, portal="FACULTY", label="Other assessment",
+            activated_at=now, expires_at=now + timedelta(hours=12), activation_origin=source.activation_origin,
+            credential_digest=_digest(replacement_secret), account_stamp=source.account_stamp,
+        )
+        wrong_batch = uuid.uuid4()
+        other_issue = services.issue_sheet(self.faculty, other.sittings.get().pk,
+                                           self._student("WRONG-CAPTURE").pk, portal="FACULTY")
+        _, foreign_page = self.make_page(number=4, issue=other_issue)
+        mismatched = signed_capture(foreign_page, wrong_batch, source, now - timedelta(minutes=20))
+        denied = self.send([mismatched], bearer=f"Bearer {wrong.pk}.{replacement_secret}", batch=wrong_batch)
+        self.assertEqual(denied.status_code, 422, denied.content)
+        self.assertEqual(denied.json()["error"], "capture_authorization_mismatch")
+        self.assertEqual(ScanCapture.objects.count(), 3)
+
+    def test_legacy_capture_missing_and_no_retrospective_provenance(self):
+        now = timezone.now()
+        self.enable_capture_proof(now - timedelta(hours=1))
+        _, legacy = self.make_page()
+        self.assertEqual(self.send([legacy]).status_code, 200)
+        rerun = dict(legacy, id=str(uuid.uuid4()), worker="1.4.3")
+        attempt = signed_capture(rerun, self.batch, self.device, now - timedelta(minutes=1))
+        self.assertEqual(self.send([attempt]).json()["error"], "capture_provenance_conflict")
+        self.assertEqual(self.send([rerun]).status_code, 200)
+        self.assertFalse(ScanCapture.objects.exists())
 
     @override_settings(SCANDESK_REQUIRE_DEDICATED_INTAKE=True)
     def test_dedicated_result_gate_blocks_regular_socket_and_spoofed_header(self):
@@ -215,12 +372,17 @@ class ScanResultTests(Stage4TestCase):
 
         issue, root = self.make_page()
         root = with_image(root)
+        acquired = timezone.now() - timedelta(minutes=1)
+        self.enable_capture_proof(acquired - timedelta(minutes=1))
+        root = signed_capture(root, self.batch, self.device, acquired)
         conflict = with_image(self.make_page(issue=issue)[1])
         with tempfile.TemporaryDirectory() as storage, override_settings(ASSESSMENT_SCAN_PRIVATE_ROOT=storage):
             first = self.upload_photo(root, image)
             self.assertEqual(first.status_code, 201, first.content)
             self.assertEqual(self.send([conflict]).status_code, 409)
+            self.assertFalse(ScanCapture.objects.exists())
             self.assertEqual(self.send([root]).status_code, 200)
+            self.assertEqual(ScanCapture.objects.get().device_id, self.device.pk)
             successor = with_image(self.make_page(issue=issue, prior=root["page"])[1])
             self.assertEqual(self.send([successor]).status_code, 200)
             self.assertEqual(self.upload_photo(conflict, image).status_code, 409)
@@ -494,6 +656,20 @@ class ScanResultTests(Stage4TestCase):
             print(f"Gate 5C-B: isolated fresh intake n={n}, median={statistics.median(elapsed):.1f} ms, "
                   f"p95={sorted(elapsed)[(95*n+99)//100-1]:.1f} ms", flush=True)
 
+    def test_provenance_ten_page_query_budget(self):
+        acquired = timezone.now() - timedelta(minutes=1)
+        self.enable_capture_proof(acquired - timedelta(minutes=1))
+        pages = [signed_capture(self.make_page(number)[1], self.batch, self.device, acquired)
+                 for number in range(1, 11)]
+        wire = len(json.dumps(pages, separators=(",", ":")).encode("utf-8"))
+        with CaptureQueriesContext(connection) as queries:
+            response = self.send(pages)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(ScanCapture.objects.count(), 10)
+        self.assertLessEqual(len(queries), 40)
+        self.assertLessEqual(wire * 5, 256 * 1024)
+        print(f"Capture provenance: {len(queries)} SQL statements per ten pages, {wire*5} projected bytes per fifty pages.")
+
     def test_ten_page_complete_chain_query_budget(self):
         from .models import ScanPage
 
@@ -568,11 +744,13 @@ class ScanResultMigrationTests(stage4_test_support.Stage4TransactionTestCase):
                                            question_count=1, answers="A")
             enrollment = self._student("MIGRATION-1")
             issue = services.issue_sheet(actor, assessment.sittings.get().pk, enrollment.pk, portal="ADMIN")
-            device = ScanDevice.objects.create(assessment=assessment, operator=actor, portal="ADMIN",
+            historical_apps = MigrationExecutor(connection).loader.project_state(current).apps
+            historical_device = historical_apps.get_model("assessment_checking", "ScanDevice")
+            device = historical_device.objects.create(assessment_id=assessment.pk, operator_id=actor.pk, portal="ADMIN",
                                                label="Probe", credential_digest="0"*64, account_stamp="0"*64,
                                                expires_at=timezone.now() + timedelta(hours=1))
             batch = ScanBatch.objects.create(id=uuid.uuid4(), assessment=assessment, operator=actor)
-            historical_result = MigrationExecutor(connection).loader.project_state(current).apps.get_model("assessment_checking", "ScanResult")
+            historical_result = historical_apps.get_model("assessment_checking", "ScanResult")
             payload = {"marks": "As", "prior": None, "image_sha256": "0" * 64, "bytes": 4510}
             result = historical_result.objects.create(id=uuid.uuid4(), page_id=uuid.uuid4(), batch_id=batch.pk, device_id=device.pk,
                                                sequence=1, issue_id=issue.pk, payload=payload,
@@ -613,4 +791,4 @@ class ScanResultMigrationTests(stage4_test_support.Stage4TransactionTestCase):
                                  for query in captured.captured_queries))
             self.assertEqual(ScanResult.objects.get(pk=result.pk).payload, payload)
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0007_grade_posting")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0010_capture_recovery_review")])

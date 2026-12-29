@@ -1,27 +1,105 @@
-{% extends base_template %}
-{% block content %}
+{% extends 'assessment_checking/page.html' %}
+{% load static %}
+{% block assessment_content %}
+<div class="ac-review-workspace">
 <a href="{{ assessment_url }}">Back to assessment</a>
 <h1 class="h3">{{ assessment.title }} review</h1>
-<p>Automated recognition can contain errors. Faculty must verify responses and all displayed scores are provisional.</p>
-{% if portal == "FACULTY" %}<a class="btn btn-primary mb-3" href="{% url 'assessment_checking_faculty:post_scores' assessment.pk %}">Prepare Grade Book posting</a>{% endif %}
+<p>Compare responses with the original evidence before confirming. Scores remain provisional until Grade Book posting.</p>
+{% if portal == "FACULTY" %}<a class="btn btn-outline-primary mb-3" href="{% url 'assessment_checking_faculty:post_scores' assessment.pk %}">Prepare Grade Book posting</a>{% endif %}
+{% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
+{% if outcome %}
+<section class="alert {% if outcome.confirmed %}alert-success{% else %}alert-warning{% endif %}" role="status" aria-label="Confirmation outcome">
+  <strong>{{ outcome.confirmed }} confirmed. {{ outcome.conflicts|length }} changed. {{ outcome.excluded }} excluded.</strong>
+  {% if outcome.conflicts %}
+  <p class="mb-1">A review changed while you were working. Check the updated evidence before selecting the result again.</p>
+  <ul class="mb-1">{% for student, url in outcome.conflicts %}<li><a href="{{ url }}">{{ student }}</a></li>{% endfor %}</ul>
+  {% endif %}
+  {% if outcome.excluded %}<p class="mb-0">Excluded results were already confirmed or posted, on hold, unresolved or unavailable.</p>{% endif %}
+</section>
+{% endif %}
+
+<nav class="ac-actions mb-3" aria-label="Review status summary">
+{% for code, label, count in progress %}
+  <a class="ac-badge {% if code == 'pending' or code == 'held' %}ac-warn{% elif code == 'reviewed' or code == 'posted' %}ac-good{% else %}ac-muted{% endif %}" href="?status={{ code }}&amp;student={{ search|urlencode }}"{% if status == code %} aria-current="page"{% endif %}>{{ label }} {{ count }}</a>
+{% endfor %}
+</nav>
 <form method="get" class="row g-2 mb-3">
   <div class="col-sm-5"><label for="student">Student number or surname</label><input class="form-control" id="student" name="student" value="{{ search }}" maxlength="64"></div>
   <div class="col-sm-4"><label for="status">Status</label><select id="status" name="status" class="form-select"><option value="">All statuses</option>{% for code, label in filters.items %}<option value="{{ code }}"{% if status == code %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
-  <div class="col-sm-auto align-self-end"><button class="btn btn-primary">Filter</button></div>
+  <div class="col-sm-auto align-self-end"><button class="btn btn-outline-primary">Filter</button></div>
 </form>
-<p>{% for label, total in progress %}{{ label }} {{ total }}{% if not forloop.last %} ? {% endif %}{% endfor %}</p>
-<p>{{ page.paginator.count }} matching results</p>
-<div class="table-responsive"><table class="table align-middle">
-<thead><tr><th>Student</th><th>Sitting / set</th><th>Review status</th><th>Provisional score</th><th></th></tr></thead>
-<tbody>{% for result, label, unresolved, score, url in rows %}
-<tr><td>{{ result.issue.student }}</td><td>{{ result.issue.sitting.label }} / {{ result.issue.answer_key.set_code|default:"Standalone" }}</td>
-<td>{{ label }}{% if unresolved %} · {{ unresolved }} unresolved{% endif %}</td>
-<td>{% if score != None %}{{ score }} / {{ assessment.question_count }}{% else %}Pending{% endif %}</td>
-<td><a href="{{ url }}">Open result</a></td></tr>
-{% empty %}<tr><td colspan="5">No results match these filters.</td></tr>{% endfor %}</tbody></table></div>
-<nav aria-label="Results pages">
+<p>{{ total }} matching results</p>
+{% if rows %}
+<section class="mb-4" aria-labelledby="ac-review-heading">
+<h2 class="h5" id="ac-review-heading">{% if status == "pending" %}Needs review{% elif status %}Other results{% else %}Exceptions and other results{% endif %}</h2>
+<ul class="ac-review-list">
+{% for row in rows %}
+  <li class="ac-review-row">
+    <div><strong>{{ row.result.issue.student }}</strong><br><small>{{ row.result.issue.sitting.label }} / {{ row.result.issue.answer_key.set_code|default:"Standalone" }}</small></div>
+    <div><span class="ac-badge ac-{{ row.badge }}">{{ row.label }}</span>{% if row.unresolved %} <small>{{ row.unresolved }} unresolved</small>{% endif %}
+      {% if row.score != None %}<small class="d-block">Provisional {{ row.score }} / {{ assessment.question_count }}</small>{% endif %}
+    </div>
+    <a href="{{ row.url }}">Open result</a>
+  </li>
+{% endfor %}
+</ul>
+{% if page.has_other_pages %}
+<nav class="ac-actions mt-2" aria-label="Other results pages">
 {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}&amp;status={{ status|urlencode }}&amp;student={{ search|urlencode }}">Previous page</a>{% endif %}
 <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
 {% if page.has_next %}<a href="?page={{ page.next_page_number }}&amp;status={{ status|urlencode }}&amp;student={{ search|urlencode }}">Next page</a>{% endif %}
 </nav>
+{% endif %}
+</section>
+{% endif %}
+
+{% if ready %}
+<form method="post" autocomplete="off" id="ac-bulk-review" aria-labelledby="ac-ready-heading">
+  {% csrf_token %}{{ form.snapshot }}
+  <input type="hidden" name="selected_results" id="ac-selected-results">
+  <h2 class="h5" id="ac-ready-heading">Ready for verification</h2>
+  <p>Open responses here and check the physical sheet or retained image. Select only the results you have checked. Historical authorization remains unverified.</p>
+  <div class="ac-actions mb-2">
+    <button type="button" class="btn btn-outline-primary" id="ac-select-eligible" hidden>Select all eligible</button>
+    <button type="button" class="btn btn-outline-secondary" id="ac-clear-selection" hidden>Clear selection</button>
+    <span id="ac-selection-count" aria-live="polite"></span>
+    <a href="#ac-confirm-review" class="ms-sm-auto">Go to confirmation</a>
+  </div>
+  <ul class="ac-review-list">
+  {% for row in ready %}
+    <li class="ac-review-row">
+      <div>
+        <label class="ac-review-selection">
+          <input type="checkbox" name="selected" value="{{ row.result.pk }}" class="form-check-input" autocomplete="off">
+          <strong>{{ row.result.issue.student }}</strong>
+        </label>
+        <small class="d-block">{{ row.result.issue.sitting.label }} / {{ row.result.issue.answer_key.set_code|default:"Standalone" }} · Revision {{ row.result.review_number|default:"0" }}</small>
+      </div>
+      <small>Provisional {{ row.score }} / {{ assessment.question_count }}</small>
+      <details class="ac-review-details">
+        <summary>View responses and evidence<span class="visually-hidden"> for {{ row.result.issue.student }}</span></summary>
+        {% if row.evidence %}<p class="mt-2 mb-1"><a href="{{ row.evidence }}" target="_blank" rel="noopener">Open retained image in a new tab</a></p>
+        {% else %}<p class="mt-2 mb-1">Use the physical sheet. No retained image is available here.</p>{% endif %}
+        <ul class="list-unstyled mb-1">
+        {% for start, end, answers in row.groups %}
+          <li><strong>Questions {{ start }}–{{ end }}</strong> <span class="d-block">{{ answers }}</span></li>
+        {% endfor %}
+        </ul>
+        <a href="{{ row.url }}">Open individual review</a>
+      </details>
+    </li>
+  {% endfor %}
+  </ul>
+  <fieldset class="ac-panel mt-3" id="ac-confirm-review">
+    <legend class="h5">Confirm checked results</legend>
+    <p id="ac-confirm-count" class="mb-2" aria-live="polite"></p>
+    <div class="mb-3">{{ form.reason.label_tag }}{{ form.reason }}</div>
+    <div class="mb-3">{{ form.verified }} {{ form.verified.label_tag }}</div>
+    <button class="btn btn-primary">Confirm selected results</button>
+  </fieldset>
+</form>
+<script src="{% static 'js/assessment-checking-bulk-review.js' %}" defer></script>
+{% endif %}
+{% if not total %}<p>No results match these filters.</p>{% endif %}
+</div>
 {% endblock %}

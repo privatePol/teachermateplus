@@ -1,9 +1,9 @@
-{% extends base_template %}
-{% block content %}
-<h1 class="h3">ScanDesk beta · {{ assessment.title }}</h1>
+{% extends 'assessment_checking/page.html' %}
+{% block assessment_content %}
+<h1 class="h3">ScanDesk devices · {{ assessment.title }}</h1>
 {% if launch_url %}<p><a href="{{ launch_url }}" class="btn btn-primary">Open ScanDesk</a></p>{% endif %}
 <p>Upload access lasts 12 hours and may be revoked here. Manual checking remains available.</p>
-<details class="mb-3"{% if pairing or error %} open{% endif %}>
+<details class="ac-panel mb-3"{% if pairing or error %} open{% endif %}>
 <summary>Advanced settings</summary>
 <p>For manual recovery, enter this server address and a single-use code in ScanDesk within five minutes.</p>
 {% if error %}<p class="alert alert-danger">{{ error }}</p>{% endif %}
@@ -20,9 +20,15 @@
 <ul class="list-group">
 {% for device in devices %}
 <li class="list-group-item">
-  {{ device.label }} · {{ device.operator }} · expires {{ device.expires_at }}
-  {% if device.revoked_at %} · Revoked{% else %}
-  {% if device.activated_at %} · Registered{% else %} · Awaiting pairing{% endif %}
+  <div class="ac-actions">
+    <strong>{{ device.label }}</strong>
+    {% if device.revoked_at %}<span class="ac-badge ac-muted">Revoked</span>
+    {% elif device.expires_at <= now %}<span class="ac-badge ac-muted">Expired</span>
+    {% elif device.activated_at %}<span class="ac-badge ac-good">Connected</span>
+    {% else %}<span class="ac-badge ac-warn">Awaiting approval</span>{% endif %}
+  </div>
+  <div class="text-muted">{{ device.operator }} · expires {{ device.expires_at }}</div>
+  {% if not device.revoked_at %}
   <form method="post" class="d-inline">{% csrf_token %}
     <input type="hidden" name="device" value="{{ device.pk }}">
     <button type="submit" name="action" value="revoke" class="btn btn-sm btn-outline-danger">Revoke</button>

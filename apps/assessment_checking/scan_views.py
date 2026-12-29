@@ -106,9 +106,9 @@ def devices(request, portal, assessment_id):
     visible = ScanDevice.objects.filter(assessment=assessment)
     if portal != "ADMIN":
         visible = visible.filter(operator=request.user)
-    from .scan_launch import launch_url
-    return _render(request, "devices", portal, launch_url=launch_url(request, assessment, portal), assessment=assessment, pairing=pairing, error=error,
-                   devices=visible.order_by("-expires_at")[:50])
+    from .scan_launch import connection_url
+    return _render(request, "devices", portal, launch_url=connection_url(request, assessment, portal), assessment=assessment, pairing=pairing, error=error,
+                   devices=visible.order_by("-expires_at")[:50], now=timezone.now())
 
 
 def _uuid(value, *, browser=False):
@@ -123,22 +123,36 @@ def _uuid(value, *, browser=False):
     raise ScanError(400, "invalid_identifier")
 
 
-def _device(request, *, claim=False, lock=False, check_scope=True, verifier=None):
-    header = request.headers.get("Authorization", "")
-    scheme, _, credentials = header.partition(" ")
+def _credential_parts(credentials):
     identifier, _, secret = credentials.partition(".")
-    if scheme != "Bearer" or len(identifier) != 36 or not TOKEN.fullmatch(secret):
+    if len(identifier) != 36 or not TOKEN.fullmatch(secret):
         raise ScanError(401, "invalid_credentials")
     try:
         key = _uuid(identifier)
     except ScanError:
         raise ScanError(401, "invalid_credentials") from None
-    digest = (_digest(secret) if verifier is None else
-              bound_activation_digest(_digest(verifier), secret, scan_origin(request)))
+    return key, secret
+
+
+def _request_credentials(request):
+    scheme, _, credentials = request.headers.get("Authorization", "").partition(" ")
+    if scheme != "Bearer":
+        raise ScanError(401, "invalid_credentials")
+    return _credential_parts(credentials)
+
+
+def _device(request, *, claim=False, lock=False, check_scope=True, verifier=None):
+    key, secret = _request_credentials(request)
     qs = ScanDevice.objects
     if lock:
         qs = qs.select_for_update()
-    device = qs.filter(pk=key).first()
+    return _validate_device(request, qs.filter(pk=key).first(), secret, claim=claim,
+                            check_scope=check_scope, verifier=verifier)
+
+
+def _validate_device(request, device, secret, *, claim=False, check_scope=True, verifier=None):
+    digest = (_digest(secret) if verifier is None else
+              bound_activation_digest(_digest(verifier), secret, scan_origin(request)))
     if (not device or device.revoked_at or device.expires_at <= timezone.now()
             or claim == (device.activated_at is not None)
             or not constant_time_compare(device.credential_digest, digest)):
@@ -155,7 +169,8 @@ def _device_payload(device):
     return {"device": str(device.pk), "assessment": assessment.pk, "operator": device.operator_id,
             "tenant": assessment.offering.tenant_id, "campus": assessment.offering.campus_id,
             "title": assessment.title, "expires_at": device.expires_at.isoformat(),
-            "count": assessment.question_count, "layout": services.LAYOUT_VERSION}
+            "count": assessment.question_count, "layout": services.LAYOUT_VERSION,
+            "replacement_supported": bool(device.activation_origin), "portal": device.portal}
 
 
 def _require_intake_socket(request):
@@ -198,13 +213,40 @@ def activate(request):
         raise ScanError(400, "invalid_activation")
     if not TOKEN.fullmatch(secret) or request.headers.get("Authorization", "").endswith(f".{secret}"):
         raise ScanError(400, "invalid_activation")
+    predecessor_proof = request.headers.get("X-Scan-Predecessor")
     with transaction.atomic():
-        device = _device(request, claim=True, lock=True, verifier=verifier)
+        predecessor = None
+        if predecessor_proof is None:
+            device = _device(request, claim=True, lock=True, verifier=verifier)
+        else:
+            if verifier is None:
+                raise ScanError(400, "invalid_activation")
+            new_id, grant = _request_credentials(request)
+            old_id, old_secret = _credential_parts(predecessor_proof)
+            if old_id == new_id:
+                raise ScanError(409, "predecessor_unavailable")
+            devices = {row.pk: row for row in ScanDevice.objects.select_for_update()
+                       .filter(pk__in=(new_id, old_id)).order_by("pk")}
+            device = _validate_device(request, devices.get(new_id), grant, claim=True, verifier=verifier)
+            try:
+                predecessor = _validate_device(request, devices.get(old_id), old_secret)
+            except ScanError as exc:
+                raise ScanError(409, "predecessor_unavailable") from exc
+            if (predecessor.activation_origin != scan_origin(request)
+                    or predecessor.assessment_id != device.assessment_id
+                    or predecessor.operator_id != device.operator_id or predecessor.portal != device.portal):
+                raise ScanError(409, "predecessor_unavailable")
         device.credential_digest = _digest(secret)
         device.activated_at = timezone.now()
         device.expires_at = device.activated_at + timedelta(hours=12)
-        device.save(update_fields=["credential_digest", "activated_at", "expires_at"])
+        device.activation_origin = scan_origin(request)
+        device.save(update_fields=["credential_digest", "activated_at", "expires_at", "activation_origin"])
         services._audit(device.operator, device.portal, device.assessment.offering, "AC_SCAN_DEVICE_ACTIVATED", device)
+        if predecessor:
+            predecessor.revoked_at = device.activated_at
+            predecessor.save(update_fields=["revoked_at"])
+            services._audit(device.operator, device.portal, device.assessment.offering,
+                            "AC_SCAN_DEVICE_REVOKED", predecessor, replaced_by=str(device.pk))
     return JsonResponse(_device_payload(device))
 
 

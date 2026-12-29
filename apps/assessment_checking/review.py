@@ -4,9 +4,10 @@ from django.db import connection, transaction
 from django.db.models import Exists, F, OuterRef, Q, Subquery
 
 from apps.enrollment.models import Enrollment
+from apps.students.models import Student
 
 from . import services
-from .models import AnswerSheetIssue, ScanBatch, ScanPage, ScanResult, ScanReviewRevision
+from .models import AnswerSheetIssue, PostingReceipt, ScanBatch, ScanPage, ScanResult, ScanReviewRevision
 from .scan_views import _require_scope
 
 OPTIONS = "ABCD"
@@ -49,6 +50,7 @@ def review_results(assessment):
         review_number=Subquery(revisions.values("number")[:1]),
         review_answers=Subquery(revisions.values("answers")[:1]),
         review_unresolved=Subquery(revisions.values("unresolved_count")[:1]),
+        capture_recovery_confirmed=Subquery(revisions.values("capture_recovery_confirmed")[:1]),
     ).alias(
         eligible=Q(
             issue__student__is_active=True, issue__student__status="ACTIVE",
@@ -56,6 +58,7 @@ def review_results(assessment):
             issue__student_id=F("issue__enrollment__student_id"),
             issue__enrollment__course_offering_id=assessment.offering_id,
             issue__student__tenant_id=assessment.scope_snapshot["tenant_id"],
+            issue__student__campus_id=assessment.scope_snapshot["campus_id"],
             **{f"issue__enrollment__{field}": assessment.scope_snapshot[field]
                for field in ("tenant_id", "campus_id", "academic_year_id", "term_id")},
         ),
@@ -64,6 +67,25 @@ def review_results(assessment):
         | Q(replaced=True) | Q(duplicate=True)
     ))
 
+
+
+def workspace_results(assessment):
+    posted = PostingReceipt.objects.filter(assessment=assessment, student_id=OuterRef("issue__student_id"))
+    return review_results(assessment).annotate(
+        posted=Exists(posted.filter(result_id=OuterRef("pk"))), student_posted=Exists(posted),
+    )
+
+
+def workspace_state(result, unresolved):
+    if result.posted:
+        return "posted"
+    if result.held or result.student_posted:
+        return "held"
+    if unresolved or (result.review_required and not result.review_number):
+        return "pending"
+    if result.capture_recovery_confirmed:
+        return "reviewed"
+    return "ready"
 
 def observation(result, question_count):
     marks = result.payload.get("marks")
@@ -125,7 +147,7 @@ def summary(result, assessment):
 
 
 @transaction.atomic
-def save_review(actor, portal, assessment_id, result_id, expected_revision, answers, reason):
+def save_review(actor, portal, assessment_id, result_id, expected_revision, answers, reason, *, confirm_capture=False):
     # Result intake and issuance also lock the offering. Image-only intake locks
     # the batch, so lock it before checking the current physical page.
     assessment, offering, _ = services._lock_assessment(
@@ -156,10 +178,55 @@ def save_review(actor, portal, assessment_id, result_id, expected_revision, answ
     if (len(answers) != assessment.question_count or any(mark not in REVIEW_VALUES for mark in answers)
             or not reason.strip() or len(reason.strip()) > 250):
         raise ValidationError("Provide valid answers for the active questions and a review reason.")
+    unresolved = answers.count(UNRESOLVED)
+    if confirm_capture and unresolved:
+        raise ValidationError("Resolve every response against the original sheet before confirming the capture for use.")
     revision = ScanReviewRevision.objects.create(
-        result=result, number=number + 1, answers="".join(answers), unresolved_count=answers.count(UNRESOLVED),
-        actor=actor, reason=reason.strip(),
+        result=result, number=number + 1, answers="".join(answers), unresolved_count=unresolved,
+        actor=actor, reason=reason.strip(), capture_recovery_confirmed=confirm_capture,
     )
     services._audit(actor, portal, offering, "AC_SCAN_REVIEW_SAVED", revision,
-                    assessment_id=assessment.pk, result_id=str(result.pk), revision=revision.number)
+                    assessment_id=assessment.pk, result_id=str(result.pk), revision=revision.number,
+                    capture_recovery_confirmed=revision.capture_recovery_confirmed)
     return revision
+
+
+@transaction.atomic
+def confirm_selected(actor, portal, assessment_id, selected, reason):
+    """Append approvals for the exact displayed revisions still eligible under the locks."""
+    if not selected or not reason.strip() or len(reason.strip()) > 250:
+        raise ValidationError("Select results and describe the evidence you checked.")
+    nowait = connection.features.has_select_for_update_nowait
+    assessment, offering, _ = services._lock_assessment(
+        actor, assessment_id, portal, generated_lifecycle=False, nowait=nowait,
+    )
+    candidates = workspace_results(assessment).filter(pk__in=selected)
+    identities = list(candidates.values_list("batch_id", "issue__enrollment_id", "issue__student_id"))
+    for index, model in enumerate((ScanBatch, Enrollment, Student)):
+        ids = {identity[index] for identity in identities}
+        # Image intake also uses the batch lock. Enrollment changes and student
+        # deactivation are serialized in the existing offering-to-student order.
+        list(model.objects.select_for_update(nowait=nowait).filter(pk__in=ids)
+             .order_by("pk").values_list("pk", flat=True))
+    _require_scope(actor, assessment, portal)
+
+    confirmed, conflicts, excluded = [], [], len(selected) - len(identities)
+    for result in candidates.order_by("pk"):
+        _, answers, unresolved, _ = summary(result, assessment)
+        state = workspace_state(result, unresolved)
+        if state in {"posted", "held", "reviewed"}:
+            excluded += 1
+        elif (result.review_number or 0) != selected[result.pk]:
+            conflicts.append(result)
+        elif state != "ready":
+            excluded += 1
+        else:
+            confirmed.append(ScanReviewRevision(
+                result=result, number=selected[result.pk] + 1, actor=actor, reason=reason.strip(), answers=answers,
+                unresolved_count=0, capture_recovery_confirmed=True,
+            ))
+    if confirmed:
+        ScanReviewRevision.objects.bulk_create(confirmed)
+        services._audit(actor, portal, offering, "AC_SCAN_REVIEWS_BULK_CONFIRMED", assessment,
+                        confirmed=[{"result_id": str(row.result_id), "revision": row.number} for row in confirmed])
+    return len(confirmed), conflicts, excluded

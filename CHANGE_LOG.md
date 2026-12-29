@@ -2280,3 +2280,32 @@ For every merged change:
 ## 2026-12-28 - ScanDesk 0.5.3 pairing and workspace candidate
 
 Faculty can launch ScanDesk from an assessment and approve the connection in their browser. The handshake binds the grant to the authenticated actor, assessment and scope, approved HTTPS origin and workstation verifier. Existing manual pairing remains in Advanced Settings. Desktop refinements include larger scan/synchronization controls, assessment status, live processing feedback and retained preview/recovery.
+
+## 2026-12-29 - Gate 5H Assessment Checking and ScanDesk refinement
+
+- The same authenticated faculty tab now initiates and completes approval. ScanDesk posts its readiness to the approved HTTPS origin. The single-use grant still travels only in a bounded loopback POST body.
+- Origin-bound device activations can atomically retire an explicitly proven predecessor in the same faculty/assessment scope. Existing workstation grants without recorded origin continue to use the current expiry/revocation controls.
+- Assessment Checking uses common page styling and readable status badges. Faculty review opens unresolved responses first. Posting keeps its existing permissions, score reconciliation and undertaking confirmation.
+
+## 2026-12-29 - Gate 5H posting identification and scan trace
+
+- The Grade Book activity selector and confirmation identify the exact activity ID, title, grading period, component, applicable subcomponent and maximum.
+- Posting confirmation groups selected sheets by batch, shows immutable server synchronization times in Asia/Manila and counts completed faculty reviews. Individual review shows retained original, rescan, rerun and selective image receipt history. Capture operator and capture time appear as Not recorded because current ScanDesk intake has no such fields.
+
+## 2026-12-29 - Gate 5H immutable scan capture provenance
+
+- ScanDesk 0.5.5 records each physical transfer time and binds it to the saved authenticated assessment, operator, portal and origin. Original and replacement captures retain separate signed metadata through offline recovery and queue retries.
+- The initial local candidate associated the signed physical-page claim with its issuing device. The security remediation below supersedes the earlier timestamp check. Capture history is append-only. Review and Grade Book confirmation distinguish workstation-reported acquisition from server receipt and show unavailable historical metadata as Not recorded.
+- Migration 0009 adds a separate history table with no legacy backfill. The populated rollback guard preserves capture records.
+
+## 2026-12-29 - Gate 5H capture timestamp trust remediation
+
+- Device proofs authenticate the source of a capture report. Current scoped authorization is required to synchronize, and the claimed time never establishes historical authorization.
+- Unposted ScanDesk results, including legacy uploads, require explicit capture approval in the latest complete review before Grade Book posting. The reviewer records what was checked, and TMP retains the exact revision on the posting receipt.
+- ScanDesk 0.5.6 keeps the device report when authorization expires during a transfer. Migration 0010 adds the recovery decision without changing prior migrations.
+
+## 2026-12-29 - Gate 5H bulk verification
+
+- The review workspace lists exceptions first and provides status counts, inline responses and links to retained evidence. Faculty can explicitly select eligible results and confirm them with one evidence declaration and one shared review reason.
+- TMP rechecks each signed selection against the current revision and eligibility under the existing locks. Each approval creates an immutable revision. The workspace reports changed and excluded results. The Grade Book posting undertaking remains a separate confirmation.
+- No migration or ScanDesk package change.

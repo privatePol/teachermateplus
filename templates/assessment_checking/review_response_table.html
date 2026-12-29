@@ -1,0 +1,8 @@
+<div class="table-responsive"><table class="table table-sm align-middle">
+<thead><tr><th>Question</th><th>Recognition</th><th>Verified response</th></tr></thead>
+<tbody>{% for number, observation, answer, label in rows %}
+<tr><th scope="row">{{ number }}</th><td>{{ observation }}</td><td>
+{% if result.held %}{{ label }}{% else %}
+<select class="form-select form-select-sm w-auto" name="answer_{{ number }}" aria-label="Verified response for question {{ number }}">
+{% for value, text in choices %}<option value="{{ value }}"{% if answer == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+</select>{% endif %}</td></tr>{% endfor %}</tbody></table></div>

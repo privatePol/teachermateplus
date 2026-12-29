@@ -1,0 +1,55 @@
+{% extends 'assessment_checking/page.html' %}
+{% block assessment_content %}
+<div class="card">
+  <div class="card-body">
+    <h1 class="h3">Connect ScanDesk</h1>
+    <p>Allow ScanDesk on this workstation to synchronize results for <strong>{{ assessment.title }}</strong>.</p>
+    <form id="scan-connect" method="post" data-poll="{{ poll_url }}">
+      {% csrf_token %}
+      <input type="hidden" name="ticket" value="{{ ticket }}">
+      <a id="scan-connect-open" href="{{ launch }}" class="btn btn-primary btn-lg">Approve connection</a>
+      <p id="scan-connect-status" class="mt-3" role="status"></p>
+      <noscript><p>Enable JavaScript and reload this page to connect, or use <a href="{% url 'assessment_checking_faculty:devices' assessment.pk %}">manual pairing</a> in Advanced settings.</p></noscript>
+    </form>
+  </div>
+</div>
+<script>
+(() => {
+  const form = document.querySelector("#scan-connect");
+  const link = document.querySelector("#scan-connect-open");
+  const status = document.querySelector("#scan-connect-status");
+  let waiting = false;
+  link.addEventListener("click", async event => {
+    if (waiting) {
+      event.preventDefault();
+      return;
+    }
+    waiting = true;
+    link.setAttribute("aria-disabled", "true");
+    status.textContent = "Waiting for ScanDesk. Allow the browser to open the app if prompted.";
+    const deadline = Date.now() + 100000;
+    try {
+      while (Date.now() < deadline) {
+        const response = await fetch(form.dataset.poll, {
+          method: "POST", cache: "no-store", redirect: "error",
+          body: new URLSearchParams(new FormData(form)),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!response.ok) break;
+        if ((await response.json()).ready) {
+          status.textContent = "Connecting to ScanDesk…";
+          form.submit();
+          return;
+        }
+        await new Promise(resolve => setTimeout(resolve, 1500));
+      }
+    } catch (error) {
+      // Use the same visible retry instructions for network failures and expiry.
+    }
+    status.textContent = "ScanDesk did not connect. Reload this page to try again, or use manual pairing.";
+    link.removeAttribute("aria-disabled");
+    waiting = false;
+  });
+})();
+</script>
+{% endblock %}
