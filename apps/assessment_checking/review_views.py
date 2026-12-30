@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
-from . import review, scan_trace, services
+from . import faculty_dashboard, review, scan_trace, services
 from .models import CheckingAssessment, ScanReceipt
 from .scan_storage import MAX_BYTES, private_root
 from .scan_views import _require_scope
@@ -38,8 +38,8 @@ def _url(portal, name, *ids):
 
 
 FILTERS = {
-    "ready": "Ready for verification", "pending": "Needs review", "held": "On hold",
-    "reviewed": "Confirmed", "posted": "Posted",
+    "pending": "Needs review", "ready": "Ready to verify", "reviewed": "Verified",
+    "posted": "Posted", "missing": "Not yet received", "held": "On hold",
 }
 BADGES = {"ready": "muted", "pending": "warn", "held": "warn", "reviewed": "good", "posted": "good"}
 BULK_SALT = "assessment-checking.bulk-review.v1"
@@ -78,11 +78,11 @@ def _selection(request, portal, assessment, signed_snapshot):
 def _workspace_rows(assessment, portal):
     results = review.workspace_results(assessment).order_by(
         "issue__student__last_name", "issue__student__student_no", "pk",
-    )
+    ).select_related("issue__enrollment")
     for result in results:
         _, answers, unresolved, score = review.summary(result, assessment)
         state = review.workspace_state(result, unresolved)
-        yield dict(result=result, answers=answers, unresolved=unresolved, score=score, state=state,
+        yield dict(result=result, student=result.issue.student, answers=answers, unresolved=unresolved, score=score, state=state,
                    label=FILTERS[state], badge=BADGES[state],
                    url=_url(portal, "review_result", assessment.pk, result.pk))
 
@@ -142,30 +142,79 @@ def workspace(request, portal, assessment_id):
             error, status_code = "Describe the evidence and check the verification declaration.", 422
             reason = request.POST.get("reason", "")[:250]
     rows = list(_workspace_rows(assessment, portal))
-    counts = Counter(row["state"] for row in rows)
+    roster = list(faculty_dashboard.class_roster(assessment.offering))
+    received = faculty_dashboard.synchronized_students(roster, (row["result"] for row in rows))
+    # Keep historical results reachable without counting them as extra students.
+    history = []
+    current = []
+    primary = {}
+    for row in rows:
+        result = row["result"]
+        if row["state"] != "posted" and (result.replaced or result.latest_capture != result.pk):
+            history.append(row)
+            continue
+        current.append(row)
+        identity = result.issue.enrollment_id
+        rank = (row["state"] == "posted", result.issue.status == "ACTIVE", result.created_at)
+        if identity not in primary or rank > primary[identity][0]:
+            primary[identity] = (rank, row)
+    rows = current
+    counts = Counter(row["state"] for _, row in primary.values())
+    missing = [enrollment for enrollment in roster if enrollment.pk not in received]
+    counts["missing"] = len(missing)
     status = request.GET.get("status", "")
     if status == "received":
         status = "ready"
+    if status not in FILTERS and status != "history":
+        status = ""
+    sort = request.GET.get("sort", "")
+    sort = sort if sort in {"name", "number"} else ""
     search = request.GET.get("student", "").strip()[:64]
     needle = search.casefold()
-    matching = [row for row in rows if (status not in FILTERS or row["state"] == status) and (
-        needle in row["result"].issue.student.student_no.casefold()
-        or needle in row["result"].issue.student.last_name.casefold()
-    )]
-    ready = [row for row in matching if row["state"] == "ready"]
-    other = sorted((row for row in matching if row["state"] != "ready"),
-                   key=lambda row: row["state"] != "pending")
-    page = Paginator(other, 25).get_page(request.GET.get("page"))
+
+    def matches(student):
+        return needle in f"{student.last_name}, {student.first_name} {student.student_no}".casefold() or (
+            needle in f"{student.first_name} {student.last_name}".casefold()
+        )
+
+    candidates = history if status == "history" else rows
+    matching = [row for row in candidates
+                if (status not in FILTERS or row["state"] == status) and matches(row["result"].issue.student)]
+    ready = [row for row in matching if row["state"] == "ready" and status != "history"]
+    missing = [enrollment for enrollment in missing if matches(enrollment.student)] if status in {"", "missing"} else []
+
+    def display_order(row):
+        student = row["student"]
+        name = (student.last_name.casefold(), student.first_name.casefold(), student.student_no)
+        if sort == "number":
+            return (student.student_no, *name)
+        if sort == "name":
+            return name
+        return (list(FILTERS).index(row["state"]), *name)
+
+    for row in ready:
+        row["selectable"] = True
+    other = [row for row in matching if not row.get("selectable")]
+    other.extend(dict(student=enrollment.student, state="missing", label=FILTERS["missing"], badge="muted")
+                 for enrollment in missing)
+    page = Paginator(sorted(other, key=display_order), 25).get_page(request.GET.get("page"))
+    page.querystring = request.GET.copy()
+    page.querystring.pop("page", None)
+    page.querystring = page.querystring.urlencode()
+    table_rows = sorted([*ready, *page.object_list], key=display_order)
     _prepare_evidence(ready, assessment, portal)
     snapshot = signing.dumps(dict(scope=_bulk_scope(request, portal, assessment), revisions={
         str(row["result"].pk): row["result"].review_number or 0 for row in ready
     }), salt=BULK_SALT, compress=True) if ready else ""
     form = BulkReviewForm(initial={"snapshot": snapshot, "reason": reason})
     response = _render(
-        request, "review_workspace", portal, assessment=assessment, page=page, rows=page.object_list,
-        ready=ready, total=len(matching), form=form, outcome=outcome, error=error,
-        filters=FILTERS, status=status, search=search,
-        progress=[(code, label, counts[code]) for code, label in FILTERS.items()],
+        request, "review_workspace", portal, missing=missing, assessment=assessment, page=page, rows=page.object_list,
+        ready=ready, total=len(matching), form=form, outcome=outcome, error=error, has_history=bool(history),
+        filters=FILTERS, status=status, search=search, sort=sort, table_rows=table_rows,
+        progress=[dict(code=code, label=label, count=counts[code], selected=status == code,
+                       tone=("amber" if code in {"pending", "held"} else
+                             "green" if code in {"reviewed", "posted"} else "neutral"))
+                  for code, label in FILTERS.items() if code != "held" or counts[code] or status == code],
         assessment_url=_url(portal, "detail", assessment.pk),
     )
     response.status_code = status_code
@@ -179,6 +228,14 @@ class ReviewForm(forms.Form):
     confirm_capture = forms.BooleanField(required=False, label=(
         "I checked the original sheet and student identity and approve this result for use."
     ))
+
+
+def _next_exception(results, result):
+    pending = results.filter(held=False).filter(
+        Q(review_unresolved__gt=0) | Q(review_required=True, review_number__isnull=True),
+    )
+    next_result = pending.filter(pk__gt=result.pk).order_by("pk").values_list("pk", flat=True).first()
+    return next_result or pending.filter(pk__lt=result.pk).order_by("pk").values_list("pk", flat=True).first()
 
 
 @never_cache
@@ -207,7 +264,8 @@ def result_detail(request, portal, assessment_id, result_id):
                     raise
                 error, status = "Review is busy. Reload and retry.", 409
             else:
-                return redirect(_url(portal, "review_result", assessment_id, result_id))
+                target = _next_exception(results, result) if request.POST.get("after_save") == "next" else None
+                return redirect(_url(portal, "review_result", assessment_id, target or result_id))
         else:
             error, status = "Complete the review reason and verification fields.", 422
         result = get_object_or_404(results, pk=result_id)
@@ -217,12 +275,7 @@ def result_detail(request, portal, assessment_id, result_id):
     receipt_exists = ScanReceipt.objects.filter(
         pk=result.page_id, batch=result.batch, stored_at__isnull=False,
     ).exists()
-    pending = results.filter(held=False).filter(
-        Q(capture_recovery_confirmed__isnull=True) | Q(capture_recovery_confirmed=False) | Q(review_unresolved__gt=0),
-    )
-    next_result = pending.filter(pk__gt=result.pk).order_by("pk").values_list("pk", flat=True).first()
-    if next_result is None:
-        next_result = pending.filter(pk__lt=result.pk).order_by("pk").values_list("pk", flat=True).first()
+    next_result = _next_exception(results, result)
     labels = dict(review.REVIEW_CHOICES)
     rows = [(number, review.observed_label(result, mark, number - 1), answer, labels[answer])
             for number, (mark, answer) in enumerate(zip(observed, answers, strict=True), 1)]
@@ -264,6 +317,7 @@ def evidence(request, portal, assessment_id, result_id):
     services._audit(request.user, portal, assessment.offering, "AC_SCAN_EVIDENCE_VIEWED", receipt,
                     assessment_id=assessment.pk, result_id=str(result.pk))
     response = HttpResponse(data, content_type="image/png")
-    response["Content-Disposition"] = 'attachment; filename="scan-evidence.png"'
+    disposition = "inline" if request.GET.get("view") == "inline" else "attachment"
+    response["Content-Disposition"] = f'{disposition}; filename="scan-evidence.png"'
     response["X-Content-Type-Options"] = "nosniff"
     return response

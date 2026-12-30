@@ -21,7 +21,7 @@ from apps.academics.models import (
 from apps.academics.services import AcademicGovernanceService
 from apps.attendance.models import AttendanceRecord, AttendanceSession
 from apps.core.services.features import FeatureSettingsService
-from apps.core.services.settings import SystemSettingService
+from apps.core.services.settings import SystemSettingService, lock_active_scope
 from apps.enrollment.models import Enrollment
 from apps.grading.models import (
     CourseTemplateAssignment,
@@ -98,6 +98,7 @@ class Command(BaseCommand):
             raise CommandError("Pass --confirm-demo-data to acknowledge TEST demo data changes.")
         if options["remove_demo_data"]:
             with transaction.atomic():
+                lock_active_scope(write=True)
                 result = self._remove_demo_data()
             self.stdout.write(self.style.SUCCESS(self._format_summary("Removed", result)))
             return
@@ -105,6 +106,7 @@ class Command(BaseCommand):
         if len(password) < 8:
             raise CommandError("Pass --demo-password with at least 8 characters.")
         with transaction.atomic():
+            lock_active_scope(write=True)
             result = self._seed(password=password)
         self.stdout.write(self.style.SUCCESS(self._format_summary("Seeded", result)))
         self.stdout.write(

@@ -1,0 +1,52 @@
+{% extends "assessment_checking/page.html" %}
+{% load static %}
+{% block assessment_content %}
+<a class="ac-back" href="{{ home_url }}">Back to TMP ScanDesk</a>
+<header class="ac-heading mb-3">
+  <div><p class="ac-context">{{ offering.course.code }} &middot; {{ offering.course.title }} &middot; {{ offering.section.code }} &middot; {{ activity.template_period.name }}</p>
+  <h1>Prepare answer key</h1><p class="ac-context">{{ activity.title }} &middot; {{ activity.total_score|floatformat:0 }} questions</p></div>
+</header>
+{% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}
+<form method="post" class="ac-surface ac-key" id="ac-key" data-count="{{ activity.total_score|floatformat:0 }}">{% csrf_token %}
+  <div data-key-fallback>
+    <label class="form-label fw-semibold" for="paper-key">Enter {{ activity.total_score|floatformat:0 }} answers in question order</label>
+    <textarea class="form-control mb-2" name="answers" id="paper-key" aria-describedby="key-help" autocapitalize="characters" spellcheck="false" maxlength="150" rows="4" required>{{ entered_answers }}</textarea>
+    <p class="ac-context" id="key-help">Use A, B, C or D for each question. The key is saved for this Grade Book activity.</p>
+  </div>
+  <div data-key-editor hidden>
+    <div class="ac-spread"><strong>Answer key progress</strong><span class="ac-number" data-key-count aria-live="polite"></span></div>
+    <progress class="ac-progress my-2" data-key-progress max="{{ activity.total_score|floatformat:0 }}" value="0" aria-label="Answers entered"></progress>
+    <details class="ac-panel my-3">
+      <summary>Paste an answer sequence</summary>
+      <label class="form-label" for="key-paste">Answers in question order</label>
+      <textarea class="form-control mb-2" id="key-paste" maxlength="300" rows="2" spellcheck="false" aria-describedby="key-paste-help"></textarea>
+      <p class="ac-context mb-2" id="key-paste-help">Paste letters A–D. Spaces and line breaks are accepted.</p>
+      <div class="ac-toolbar">
+        <button class="btn btn-outline-secondary" type="button" data-key-preview>Preview answers</button>
+        <button class="btn btn-outline-success" type="button" data-key-apply disabled>Apply sequence</button>
+      </div>
+      <p data-key-feedback role="status" class="mt-2 mb-0"></p>
+      <ol class="ac-paste-preview mt-2" data-key-preview-list hidden></ol>
+    </details>
+    {% for block in question_blocks %}
+    <details class="ac-panel mb-2 ac-key-block"{% if forloop.first %} open{% endif %}>
+      <summary>Questions {{ block.start }}–{{ block.end }} <span class="ac-context" data-key-block-count></span></summary>
+      {% for number in block.questions %}
+      <fieldset class="ac-key-row" data-question="{{ number }}">
+        <legend><span class="visually-hidden">Question </span>{{ number }}</legend>
+        <div class="ac-key-options">
+        {% for letter in "ABCD" %}
+          <input class="btn-check" type="radio" name="key_{{ number }}" value="{{ letter }}" id="key-{{ number }}-{{ letter }}" autocomplete="off">
+          <label class="btn btn-outline-success" for="key-{{ number }}-{{ letter }}">{{ letter }}</label>
+        {% endfor %}
+        </div>
+      </fieldset>
+      {% endfor %}
+    </details>
+    {% endfor %}
+  </div>
+  <div class="ac-toolbar mt-3"><button class="btn btn-success ac-primary" data-key-save>Save key and continue</button>
+    <a class="btn btn-outline-secondary" href="{{ home_url }}">Cancel</a></div>
+</form>
+<script src="{% static 'js/assessment-checking-key.js' %}" defer></script>
+{% endblock %}

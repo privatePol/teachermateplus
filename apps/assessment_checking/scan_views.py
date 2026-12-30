@@ -53,6 +53,10 @@ def _require_scope(operator, assessment, portal):
     services.require_access(operator, offering, portal=portal)
     if assessment.scope_snapshot != services.scope_snapshot(offering):
         raise PermissionDenied
+    if portal == "FACULTY" and (assessment.generation_revision_id or assessment.grade_activity_id):
+        from .faculty_workflow import require_active, require_activity
+        require_active(offering)
+        require_activity(assessment)
     if assessment.generation_revision_id:
         release = services._effective_release(assessment, offering).first()
         if release is None:
@@ -61,6 +65,9 @@ def _require_scope(operator, assessment, portal):
             services._require_released_revision(release, offering)
         except ValidationError as exc:
             raise PermissionDenied from exc
+        if portal == "FACULTY":
+            from .faculty_workflow import require_generated_key_release
+            require_generated_key_release(operator, assessment)
 
 
 @never_cache

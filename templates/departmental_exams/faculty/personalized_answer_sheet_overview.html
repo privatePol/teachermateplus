@@ -22,7 +22,19 @@
             {% if row.paired %}<td class="text-end">{{ row.set_a }}</td><td class="text-end">{{ row.set_b }}</td>{% elif section_sets %}<td class="text-end">{{ row.section_set|default:"Unavailable" }}</td><td class="text-end">{{ row.assigned }}</td>{% else %}<td class="text-end">{{ row.set_a }}</td><td class="text-end">{{ row.set_b }}</td>{% endif %}
             <td class="text-end">{{ row.missing }}</td>
             <td>
-              {% if row.section_set_unavailable %}
+              {% if row.scan_students and not row.section_set_unavailable %}
+                <form method="post" action="{% url 'departmental_exams:personalized_answer_sheet_prepare' contribution.id release.id row.offering.id %}">{% csrf_token %}
+                  <input type="hidden" name="scan_print" value="yes">
+                  <button class="btn btn-sm btn-success" name="selection" value="class">Print class sheets</button>
+                  <details class="my-2"><summary>Choose students</summary>
+                    {% for enrollment in row.scan_students %}
+                    <label class="d-block"><input type="checkbox" name="student" value="{{ enrollment.pk }}"> {{ enrollment.student }}</label>
+                    {% endfor %}
+                    <button class="btn btn-sm btn-outline-success" name="selection" value="selected">Print selected sheets</button>
+                  </details>
+                </form>
+                {% if row.ready %}<a href="{% url 'departmental_exams:personalized_answer_sheet_print' contribution.id release.id row.offering.id 'all' %}">Manual copy</a>{% endif %}
+              {% elif row.section_set_unavailable %}
                 <span class="text-muted small">No saved set for this section in released R{{ revision_number }}. Contact the exam coordinator.</span>
               {% elif row.missing %}
                 <form method="post" action="{% url 'departmental_exams:personalized_answer_sheet_prepare' contribution.id release.id row.offering.id %}">{% csrf_token %}<button class="btn btn-sm btn-primary" type="submit">{% if row.assigned %}Prepare New Enrollment{% else %}Prepare Personalized Sheets{% endif %}</button></form>

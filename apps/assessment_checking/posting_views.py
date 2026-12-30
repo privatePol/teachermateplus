@@ -1,11 +1,12 @@
 from django.core import signing
 from django.core.exceptions import ValidationError
 from django.db import OperationalError, connection
+from django.db.models import Count, Q
 from django.shortcuts import redirect
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from . import posting, scan_trace
+from . import faculty_dashboard, posting, scan_trace, services
 from .review_views import _assessment, _url
 from .views import _render
 
@@ -32,29 +33,55 @@ def post_scores(request, assessment_id):
                 raise Http404 from None
             context["receipt"] = get_object_or_404(posting.GradePosting, pk=receipt_id,
                                                    actor=request.user, assessment=assessment)
-            context["items"] = context["receipt"].receipts.select_related("student", "revision")
+            receipt = context["receipt"]
+            context["items"] = receipt.receipts.select_related("student", "revision")
+            eligible = services.eligible_enrollments(assessment.offering)
+            previous = Q(posting__created_at__lt=receipt.created_at) | Q(
+                posting__created_at=receipt.created_at, posting_id__lt=receipt.pk,
+            )
+            totals = posting.PostingReceipt.objects.filter(
+                assessment=assessment, student_id__in=eligible.values("student_id"),
+            ).aggregate(total=Count("pk"), previous=Count("pk", filter=previous),
+                        current=Count("pk", filter=Q(posting=receipt)))
+            class_size = eligible.values("student_id").distinct().count()
+            remaining = class_size - totals["total"]
+            context.update(class_size=class_size, total_posted=totals["total"], class_total=f'{totals["total"]}/{class_size}',
+                           previously_posted=totals["previous"],
+                           posted_later=totals["total"] - totals["previous"] - totals["current"], remaining=remaining,
+                           not_received=faculty_dashboard.progress(assessment)["missing"] if remaining else 0)
         else:
             targets = list(posting.activities(assessment))
             context["targets"] = targets
             target = (request.POST if request.method == "POST" else request.GET).get("activity")
+            if request.method == "GET" and not target and len(targets) == 1 and (
+                assessment.grade_activity_id or posting.GradePosting.objects.filter(assessment=assessment).exists()
+            ):
+                target = str(targets[0].pk)
+            context["choose_activity"] = not target or len(targets) > 1
             if target:
                 activity = next((a for a in targets if str(a.pk) == target), None)
                 if not activity:
                     raise ValidationError(posting.STALE)
                 rows = posting.rows_for(assessment, activity)
-                context.update(activity=activity, excluded=sum(bool(r["reason"]) for r in rows),
-                               conflicts=sum(r["conflict"] for r in rows), total=len(rows))
+                students = {row["result"].issue.student_id for row in rows}
+                verified = {row["result"].issue.student_id for row in rows
+                            if row["result"].capture_recovery_confirmed and row["score"] is not None}
+                context.update(activity=activity, total_students=len(students), verified_students=len(verified),
+                               conflicts=len({row["result"].issue.student_id for row in rows if row["conflict"]}))
                 if request.method == "POST":
+                    all_rows = rows
                     rows, context["confirmation"] = posting.preview(
                         request.user, assessment, activity, rows, request.POST.get("snapshot", ""),
                         request.POST.getlist("selected"),
                     )
-                    context["excluded"] = context["total"] - len(rows)
+                    included = {row["id"] for row in rows}
+                    context["excluded_rows"] = [row for row in all_rows if row["id"] not in included]
                     context["scan_summary"] = scan_trace.summary([row["result"] for row in rows])
                 else:
                     context["snapshot"] = signing.dumps(posting.snapshot(request.user, assessment, activity, rows),
                                                         salt=posting.SALT)
-                context["rows"] = rows
+                selected = {row["result"].issue.student_id for row in rows if not row["reason"]}
+                context.update(rows=rows, selected_students=len(selected), excluded_students=len(students - selected))
             elif request.method == "POST":
                 raise ValidationError("Choose a Grade Book activity.")
     except signing.BadSignature:

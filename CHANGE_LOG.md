@@ -1,3 +1,38 @@
+## Gate 5H-R.8 - Complete the academic scope lock
+
+- Academic year and term catalogue writes now use the same transaction lock as active-scope settings and ScanDesk issuance. The Admin Portal takes it before selecting or validating records for a write.
+- Django catalogue administration, inactive record deletion and supported demo seed and cleanup commands use the same boundary.
+
+## Gate 5H-R.6 - ScanDesk issuance during academic rollover
+
+- Serialized Guided and Advanced sheet issuance, including replacement, against active academic settings changes. Rechecking under the shared lock preserves the prior issue when the term has rolled over.
+- The Admin Portal updates the year and term together. Direct settings writes, Django settings administration, baseline seeding and the maintenance settings reset use the same lock.
+
+## Gate 5H-R.4 - Issuance and posting safeguards
+
+- Restored the approved course-level Departmental rule for new ScanDesk registrations and sheet identities. Standardized remains eligible for saved course or section sets. Existing Exam Builder behavior and historical records are preserved.
+- Moved active-term and bound Grade Book activity checks into the locked issuance service shared by class printing, individual issuance and replacement.
+- Posting receipts distinguish new scores, earlier scores and class completion. ScanDesk retains manual Quick Guide access.
+
+## Gate 5H-R.2 - Faculty ScanDesk workflow design
+
+- Reworked assessment selection, scanning progress, review and Grade Book posting inside the authenticated TMP shell.
+- Added a numbered answer-key editor, full-width evidence details, an inline authorized image viewer and compact bulk and posting controls.
+- Kept the full cross-account session notice available. Preserved existing signing, verification, posting and audit safeguards.
+
+## Gate 5H-R.1 - TMP-native ScanDesk faculty workspace
+
+- Rendered Assessment Checking inside the authenticated TMP portal shell, including its navigation and responsive drawer.
+- Added live assessment cards and distinct-student progress. Updated class results, exception review, bulk verification and posting screens for keyboard and small-screen use.
+- Kept capture traceability and receipts available in expandable sections. Preserved separate evidence verification and posting undertaking steps.
+
+## Gate 5H-R - Guided faculty assessment checking
+
+- Added a faculty entry point from active classes to released Exam Builder papers and existing Grade Book activities. Kept assessment administration and troubleshooting in advanced views.
+- Integrated QR issue, retrieval and deliberate replacement with Personalized Answer Sheets. The calibrated Letter PDF prints existing identity data and retains the fixed bubble and registration geometry. Manual printing remains available.
+- Bound formative keys to the exact protected Grade Book activity and period. Preserved saved set snapshots, entitlement and posting controls. The review workspace shows missing sheets alongside scores and bulk verification.
+- Added separately packaged ScanDesk 0.5.7 with automatic queueing and scoped synchronization recovery. Preserved the full request authority in the inactive intake proxy template.
+
 ## 2026-12-28 - Gate 5F OMR version compatibility
 
 - ScanDesk result intake accepts OMR engine versions 1.4.2 and 1.4.3. Each result retains the submitted engine version in its immutable payload.

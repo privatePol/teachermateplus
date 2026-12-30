@@ -11,6 +11,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from apps.academics.models import FacultyAssignment
+from apps.academics.services import AcademicGovernanceService
 from apps.core.services.settings import SystemSettingService
 from apps.departmental_exams.stage4_test_support import Stage4TestCase, Stage4TransactionTestCase
 from apps.departmental_exams import tests_personalized_answer_sheets as sheet_fixtures
@@ -32,6 +33,7 @@ class ReviewFixture:
 
         self.parent = self.make_course()
         self.offering = self.parent.offering_snapshots.get().offering
+        AcademicGovernanceService.set_active_scope(tenant_id=self.tenant.pk, academic_year=self.year, term=self.term)
         for code in ("faculty_portal.access", services.FACULTY_PERMISSION):
             module, action = code.split(".")
             Permission.objects.get_or_create(code=code, defaults={"module": module, "action": action})
@@ -384,7 +386,7 @@ class ReviewMigrationTests(ReviewFixture, Stage4TransactionTestCase):
             MigrationExecutor(connection).migrate(previous)
             self.assertNotIn(ScanReviewRevision._meta.db_table, connection.introspection.table_names())
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0010_capture_recovery_review")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0011_guided_activity_binding")])
         result = self.capture(self.page())
         revision = review.save_review(self.faculty, "FACULTY", self.assessment.pk, result.pk, 0, "ABCD", "Verified")
         try:
@@ -393,7 +395,7 @@ class ReviewMigrationTests(ReviewFixture, Stage4TransactionTestCase):
                 with self.assertRaises(IrreversibleError):
                     MigrationExecutor(connection).migrate(previous)
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0010_capture_recovery_review")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0011_guided_activity_binding")])
         self.assertFalse(any(item["sql"].lstrip().upper().startswith(("DROP ", "ALTER ")) for item in queries))
         self.assertEqual(ScanReviewRevision.objects.get(pk=revision.pk).answers, "ABCD")
 
@@ -406,7 +408,7 @@ class ReviewMigrationTests(ReviewFixture, Stage4TransactionTestCase):
         from .models import ScanCapture
 
         previous = [("assessment_checking", "0008_scandesk_launch_rendezvous")]
-        current = [("assessment_checking", "0010_capture_recovery_review")]
+        current = [("assessment_checking", "0011_guided_activity_binding")]
         try:
             MigrationExecutor(connection).migrate(previous)
             self.assertNotIn(ScanCapture._meta.db_table, connection.introspection.table_names())
@@ -430,7 +432,7 @@ class ReviewMigrationTests(ReviewFixture, Stage4TransactionTestCase):
         from django.db.migrations.executor import MigrationExecutor
 
         previous = [("assessment_checking", "0009_scan_capture_provenance")]
-        current = [("assessment_checking", "0010_capture_recovery_review")]
+        current = [("assessment_checking", "0011_guided_activity_binding")]
         result = self.capture(self.page())
         review.save_review(self.faculty, "FACULTY", self.assessment.pk, result.pk, 0, "ABCD", "Answer review")
         try:

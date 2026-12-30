@@ -1,3 +1,39 @@
+## Gate 5H-R.8 - Academic scope catalogue writers
+
+The active academic scope combines the tenant settings and per-key global fallback with the matching active AcademicYear and Term catalogue rows. The year is resolved within the tenant by code or name and start date ordering. The term is resolved within that year and tenant by code or name and sequence ordering.
+
+Scope settings and supported catalogue writers take the existing SystemSetting content-type lock exclusively before mutation. ScanDesk holds it in shared mode before exam, offering and student locks through validation and commit. This preserves the existing permissions and catalogue rules without a schema change.
+
+## Gate 5H-R.6 - Academic rollover and sheet issuance
+
+ScanDesk obtains a shared database record lock on the Django content type for SystemSetting before exam preparation, offering or issuance locks. Active-scope configuration writers take the same row exclusively before changing settings. This stable row exists when tenant overrides are missing. The scope resolver still applies tenant settings and the existing global fallback. The Academic Governance service writes the year and term in one transaction.
+
+The locked issuance service rechecks the active scope and retains the lock through commit. Guided class printing also takes the lock before Exam Builder preparation. History and audited voiding retain their existing authorization paths. This gate makes no schema or desktop changes.
+
+## Gate 5H-R.4 - Set policy and issuance boundary
+
+ScanDesk requires course-level Set A/B for new Departmental registrations and sheet identities. Exam Builder supports separately configured Departmental section sets. Its generation and release controls do not supersede the retained Assessment Checking policy. Standardized course sets, current section pairs and the historical single section set still bind exact saved keys. Earlier receipts, keys, issues, authorized downloads, and audited voiding remain available under their existing checks.
+
+Both issuance entry points validate the active academic term under the offering lock, and hold a lock on the exact eligible Grade Book target when one has been recorded. The binding checks use the current activity, frozen period or posting period, maximum and grading template. Encoding and submission controls still govern grade writes. ScanDesk disables the automatic faculty tour on its own pages and keeps the manual guide link.
+
+## Gate 5H-R.2 - ScanDesk workflow presentation
+
+The faculty web workflow reports authorized server progress. The scanning dashboard counts distinct eligible students and refreshes when faculty return after working in ScanDesk. The landing page treats a generated paper and Grade Book activity as one workflow after an exact recorded binding. The answer-key editor sends the same A–D sequence to the existing validator. Faculty evidence acceptance and the Grade Book undertaking remain separate, explicit actions.
+
+No schema change was needed. Migration 0011 remains the Gate 5H-R integration requirement.
+
+## Gate 5H-R.1 - Faculty presentation
+
+Assessment Checking mounts in the authenticated faculty and admin shells. The landing page reads the current academic scope and offers authorized examinations and Grade Book activities. The faculty connection badge reports current server authorization. Live scanner and offline capture status remain in ScanDesk. Class progress counts eligible enrollments with current synchronized results. Earlier captures and reruns remain accessible.
+
+The existing review, capture history and posting records remain authoritative. The frontend change adds no migration. The pending 0011 activity binding from Gate 5H-R remains required for that integration.
+
+## Gate 5H-R - Assessment Checking integration
+
+Generated assessments reuse the offered course, saved revision and set policies, including equivalent units. QR issues reference exact immutable answer snapshots. The existing faculty print flow prepares and retrieves QR labels when authorized. Initial issue and repeat access reuse stable records, while replacements remain explicit and audited.
+
+The routine faculty workflow starts from the active year, term, campus and accepted assignment. Paper formative assessment starts from a supported existing Grade Book activity and uses a verified key for the bound activity and period. Additive migration 0011 leaves earlier standalone assessments unbound. Review, confirmation and the separate Grade Book posting undertaking retain their existing authorization and evidence history.
+
 ## Gate 5F - ScanDesk recognition version compatibility
 
 - The result intake allowlist accepts the exact engine version strings 1.4.2 and 1.4.3, including in the same batch. The submitted worker value remains in the canonical payload digest. A retry must preserve it. A recognition rerun uses a new result ID and links to the original recognition on the same page.

@@ -1,41 +1,72 @@
-{% extends 'assessment_checking/page.html' %}
+{% extends "assessment_checking/page.html" %}
+{% load static %}
 {% block assessment_content %}
-<a href="{{ workspace_url }}">Back to review results</a>
-<h1 class="h3">{{ result.issue.student }}</h1>
-<p>{{ assessment.title }} Â· {{ result.issue.sitting.label }} Â· {{ result.issue.answer_key.set_code|default:"Standalone" }} Â· Key version {{ result.issue.answer_key.version }}</p>
-<p>Automated recognition can contain errors. Verify responses against the original sheet. Scores are provisional.</p>
-<p>{% if score != None %}Provisional score {{ score }} / {{ assessment.question_count }}.{% else %}Provisional score pending.{% endif %}
-{{ unresolved }} unresolved. {% if result.review_number %}<span class="ac-badge ac-good">Saved review</span>{% else %}<span class="ac-badge ac-warn">Awaiting verification</span>{% endif %}</p>
-{% if result.held %}<p class="alert alert-warning">This capture is on hold because it is superseded, duplicated or ineligible. Review changes are disabled.</p>{% endif %}
+<a class="ac-back" href="{{ workspace_url }}">Back to review results</a>
+<header class="ac-heading mb-3">
+  <div><h1>{{ result.issue.student.last_name }}, {{ result.issue.student.first_name }}</h1>
+  <p class="text-body-secondary mb-1">{{ result.issue.student.student_no }} &middot; {{ assessment.title }} &middot; {{ assessment.offering.section.code }}</p>
+  <div class="ac-actions">
+    <strong>{% if score != None %}Provisional score {{ score }} / {{ assessment.question_count }}{% else %}Provisional score pending{% endif %}</strong>
+    <span class="ac-badge {% if unresolved %}ac-warn{% else %}ac-muted{% endif %}">{{ unresolved }} unresolved</span>
+  </div></div>
+  {% if next_url %}<a class="btn btn-outline-secondary" href="{{ next_url }}">Next exception</a>{% endif %}
+</header>
+{% if result.held %}<p class="alert alert-warning">This capture is on hold. Check the capture history and student eligibility.</p>{% endif %}
 {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
-<p>{% if evidence_url %}<a href="{{ evidence_url }}">Download private scan evidence</a>{% else %}No original image was uploaded. Use the physical sheet if verification is needed.{% endif %}</p>
-{% include "assessment_checking/scan_trace.html" %}
-{% if next_url %}<p><a href="{{ next_url }}">Next result awaiting review</a></p>{% endif %}
-<form method="post">{% csrf_token %}{{ form.revision }}
+<div class="ac-exception-grid{% if evidence_url %} ac-with-evidence{% endif %}">
+{% if evidence_url %}
+<section class="ac-surface ac-viewer" data-scan-viewer>
+  <h2 class="h5">Answer sheet</h2>
+  <div class="ac-toolbar mb-2">
+    <label for="ac-evidence-zoom">Zoom</label><input class="form-range" id="ac-evidence-zoom" type="range" min="25" max="250" step="5" value="100">
+    <output for="ac-evidence-zoom">100%</output><button type="button" class="btn btn-outline-secondary btn-sm" data-scan-fit>Fit to view</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-scan-reset>Reset</button>
+  </div>
+  <p data-scan-loading class="ac-context mb-2" role="status">Loading retained image…</p>
+  <div class="ac-scan-area" data-scan-area tabindex="0" aria-label="Scrollable answer sheet"><img src="{{ evidence_url }}?view=inline" alt="Retained answer sheet for {{ result.issue.student }}" decoding="async"></div>
+  <p hidden data-scan-error role="status">The image is unavailable. Use the physical sheet.</p>
+  <a href="{{ evidence_url }}" class="btn btn-outline-secondary btn-sm mt-2">Download retained image</a>
+</section>
+{% else %}<p class="ac-note">Use the physical sheet. No original image was uploaded.</p>{% endif %}
+<form method="post" id="ac-exception-form" class="ac-surface">{% csrf_token %}{{ form.revision }}
 {% if exception_rows %}
-  <h2 class="h5">Needs review · {{ unresolved }} unresolved</h2>
+  <h2 class="h5">Needs review</h2>
   {% include "assessment_checking/review_response_table.html" with rows=exception_rows %}
 {% endif %}
 {% if response_rows %}
-<details class="ac-panel mb-3"{% if not exception_rows %} open{% endif %}>
-  <summary>{% if exception_rows %}Other responses{% else %}Verified and recognized responses{% endif %}</summary>
+<details class="ac-panel mb-3">
+  <summary>{% if exception_rows %}Other responses{% else %}All answers{% endif %}</summary>
   {% include "assessment_checking/review_response_table.html" with rows=response_rows %}
 </details>
 {% endif %}
 {% if not result.held %}
-<p>Verify each exception against the original sheet. Confirmed blanks and multiple marks earn zero points. Leave any response you cannot verify unresolved.</p>
-<div class="mb-3">{{ form.reason.label_tag }}{{ form.reason }}</div>
-<div class="mb-3">{{ form.verified }} {{ form.verified.label_tag }}</div>
+<p>Confirm blank or multiple marks only after checking the original. Leave any response you cannot verify unresolved.</p>
 <fieldset class="ac-panel mb-3">
-  <legend class="h6">Confirm this capture for use</legend>
-  <p>Compare the result with the physical sheet or retained original image. Capture approval is required before Grade Book posting. Record what you checked in the review reason.</p>
-  {% if result.capture_recovery_confirmed %}<p class="text-muted">Confirm the capture again when saving a new revision.</p>{% endif %}
-  <div>{{ form.confirm_capture }} {{ form.confirm_capture.label_tag }}</div>
+  <legend class="h5">Verify this result</legend>
+  <div class="mb-3">{{ form.reason.label_tag }}{{ form.reason }}</div>
+  <div class="ac-check mb-2">{{ form.verified }} {{ form.verified.label_tag }}</div>
+  <div class="ac-check">{{ form.confirm_capture }} {{ form.confirm_capture.label_tag }}</div>
+  <p class="small text-body-secondary mt-2 mb-0">Check the physical sheet or retained image and student identity before approving this capture for use.</p>
 </fieldset>
-<button class="btn btn-primary">Save review revision</button>
+<div class="ac-actions">
+  <button class="btn btn-success ac-primary">Save review</button>
+  {% if next_url %}<button class="btn btn-outline-success" name="after_save" value="next">Save and next exception</button>{% endif %}
+</div>
 {% endif %}</form>
-{% if history %}<h2 class="h5 mt-4">Recent review history</h2>
-<div class="table-responsive"><table class="table table-sm"><thead><tr><th>Revision</th><th>Actor</th><th>Time</th><th>Reason</th><th>Capture review</th><th>Unresolved</th></tr></thead>
-<tbody>{% for entry in history %}<tr><td>{{ entry.number }}</td><td>{{ entry.actor }}</td><td>{{ entry.created_at }}</td><td>{{ entry.reason }}</td><td>{% if entry.capture_recovery_confirmed %}Confirmed for use{% else %}Pending{% endif %}</td><td>{{ entry.unresolved_count }}</td></tr>{% endfor %}</tbody></table></div>
-{% endif %}
+</div>
+<details class="ac-panel mt-4">
+  <summary>Scan details and review history</summary>
+  <p class="mt-3">Set {{ result.issue.answer_key.set_code|default:"Standalone" }} &middot; Key version {{ result.issue.answer_key.version }} &middot; {{ result.issue.sitting.label }}</p>
+  {% include "assessment_checking/scan_trace.html" %}
+  {% if history %}
+  <h2 class="h5">Recent review history</h2>
+  <ul class="list-group list-group-flush">
+  {% for entry in history %}
+    <li class="list-group-item px-0"><strong>Revision {{ entry.number }}</strong> &middot; {{ entry.actor }} &middot; {{ entry.created_at }}
+      <p class="mb-0">{{ entry.reason }}</p><small>{{ entry.unresolved_count }} unresolved &middot; {% if entry.capture_recovery_confirmed %}Confirmed for use{% else %}Pending{% endif %}</small></li>
+  {% endfor %}
+  </ul>
+  {% endif %}
+</details>
+<script src="{% static 'js/assessment-checking-evidence.js' %}" defer></script>
 {% endblock %}

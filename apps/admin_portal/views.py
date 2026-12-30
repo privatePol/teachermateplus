@@ -6,6 +6,7 @@ import json
 import re
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+from functools import wraps
 from types import SimpleNamespace
 from urllib.parse import parse_qsl, urlencode
 
@@ -168,7 +169,7 @@ from apps.core.services.email_assets import attach_logo_for_src, build_email_log
 from apps.core.services.features import FeatureSettingsService
 from apps.core.services.permissions import PermissionService
 from apps.core.services.scope import ScopeService
-from apps.core.services.settings import SystemSettingService
+from apps.core.services.settings import SystemSettingService, active_scope_write, lock_active_scope
 from apps.enrollment.forms import EnrollmentForm, ClassListChangeRequestReviewForm
 from apps.enrollment.models import ClassListChangeRequest, Enrollment, EnrollmentAdjustmentLog
 from apps.enrollment.services import ClassListChangeRequestService, EnrollmentAdjustmentService, EnrollmentService
@@ -986,6 +987,8 @@ def inactive_record_delete_view(request, model_key: str, object_id: int):
         if not AccountScope(actor, INACTIVE_RECORD_DELETE_PERMISSION).for_account_mutation(actor).filter(pk=row.pk).exists():
             raise Http404("Account not found.")
     else:
+        if model_key in {"academic_year", "term"}:
+            lock_active_scope(write=True)
         row = get_object_or_404(config["queryset"](request), id=object_id)
     if not hasattr(row, "is_active") or row.is_active:
         messages.error(request, "Only inactive records can be permanently deleted.")
@@ -3768,8 +3771,21 @@ def grading_setup_guide_view(request):
     return render(request, "admin_portal/grading/grading_setup_guide.html", context)
 
 
+def _lock_academic_scope_on_post(view):
+    """Validate and write the selected scope or its catalogue under one lock."""
+    write = active_scope_write(view)
+
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        handler = write if request.method == "POST" else view
+        return handler(request, *args, **kwargs)
+
+    return wrapped
+
+
 @portal_required("ADMIN")
 @permission_required("system_settings.update")
+@_lock_academic_scope_on_post
 def active_academic_term_settings_view(request):
     tenant_id = getattr(request, "scope", {}).get("tenant_id")
     if not tenant_id:
@@ -8590,6 +8606,7 @@ def academic_year_list_view(request):
 
 @portal_required("ADMIN")
 @permission_required("academic_years.create")
+@_lock_academic_scope_on_post
 def academic_year_create_view(request):
     form = AcademicYearForm(request.POST or None, tenant_queryset=AdminScopeService.scoped_tenants(request))
     _style_form(form)
@@ -8614,6 +8631,7 @@ def academic_year_create_view(request):
 
 @portal_required("ADMIN")
 @permission_required("academic_years.update")
+@_lock_academic_scope_on_post
 def academic_year_update_view(request, ay_id: int):
     row = get_object_or_404(AdminScopeService.scoped_academic_years(request), id=ay_id)
     before = model_before_after(row)
@@ -8670,6 +8688,7 @@ def term_list_view(request):
 
 @portal_required("ADMIN")
 @permission_required("terms.create")
+@_lock_academic_scope_on_post
 def term_create_view(request):
     form = TermForm(
         request.POST or None,
@@ -8697,6 +8716,7 @@ def term_create_view(request):
 
 @portal_required("ADMIN")
 @permission_required("terms.update")
+@_lock_academic_scope_on_post
 def term_update_view(request, term_id: int):
     row = get_object_or_404(AdminScopeService.scoped_terms(request), id=term_id)
     before = model_before_after(row)

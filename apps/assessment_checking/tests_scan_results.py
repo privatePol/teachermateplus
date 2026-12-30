@@ -17,6 +17,7 @@ from django.utils import timezone
 from datetime import UTC, datetime, timedelta
 
 from apps.academics.models import FacultyAssignment
+from apps.academics.services import AcademicGovernanceService
 from apps.core.services.settings import SystemSettingService
 from apps.departmental_exams import stage4_test_support
 from apps.departmental_exams.stage4_test_support import Stage4TestCase
@@ -50,6 +51,7 @@ class ScanResultTests(Stage4TestCase):
         super().setUp()
         self.parent = self.make_course()
         self.offering = self.parent.offering_snapshots.get().offering
+        AcademicGovernanceService.set_active_scope(tenant_id=self.tenant.pk, academic_year=self.year, term=self.term)
         self.faculty = self.make_user("result-faculty", self.department,
                                       ("faculty_portal.access", services.FACULTY_PERMISSION))
         FacultyAssignment.objects.create(tenant=self.tenant, campus=self.campus, offering=self.offering,
@@ -740,6 +742,7 @@ class ScanResultMigrationTests(stage4_test_support.Stage4TransactionTestCase):
             SystemSettingService.set("FEATURE_ASSESSMENT_CHECKING_ENABLED", True, tenant_id=self.tenant.pk, value_type="BOOL")
             self.parent = self.make_course()
             self.offering = self.parent.offering_snapshots.get().offering
+            AcademicGovernanceService.set_active_scope(tenant_id=self.tenant.pk, academic_year=self.year, term=self.term)
             assessment = services.register(actor, self.offering.pk, portal="ADMIN", title="Migration probe",
                                            question_count=1, answers="A")
             enrollment = self._student("MIGRATION-1")
@@ -791,4 +794,4 @@ class ScanResultMigrationTests(stage4_test_support.Stage4TransactionTestCase):
                                  for query in captured.captured_queries))
             self.assertEqual(ScanResult.objects.get(pk=result.pk).payload, payload)
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0010_capture_recovery_review")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0011_guided_activity_binding")])

@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from apps.core.admin_scope import ActiveScopeAdminMixin
+
 from .models import Campus, Department, Program, SystemSetting, Tenant, TenantApiKey
 
 
@@ -32,7 +34,7 @@ class ProgramAdmin(admin.ModelAdmin):
 
 
 @admin.register(SystemSetting)
-class SystemSettingAdmin(admin.ModelAdmin):
+class SystemSettingAdmin(ActiveScopeAdminMixin, admin.ModelAdmin):
     list_display = ("setting_key", "setting_value", "value_type", "tenant", "is_active", "updated_at")
     search_fields = ("setting_key", "setting_value")
     list_filter = ("tenant", "value_type", "is_active")

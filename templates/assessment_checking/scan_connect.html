@@ -7,8 +7,8 @@
     <form id="scan-connect" method="post" data-poll="{{ poll_url }}">
       {% csrf_token %}
       <input type="hidden" name="ticket" value="{{ ticket }}">
-      <a id="scan-connect-open" href="{{ launch }}" class="btn btn-primary btn-lg">Approve connection</a>
-      <p id="scan-connect-status" class="mt-3" role="status"></p>
+      <a id="scan-connect-open" href="{{ launch }}" class="btn btn-success ac-primary">Approve connection</a>
+      <p id="scan-connect-status" class="mt-3 mb-0" role="status" aria-live="polite"></p>
       <noscript><p>Enable JavaScript and reload this page to connect, or use <a href="{% url 'assessment_checking_faculty:devices' assessment.pk %}">manual pairing</a> in Advanced settings.</p></noscript>
     </form>
   </div>

@@ -1,4 +1,6 @@
 import json
+import os
+from pathlib import Path
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -64,8 +66,11 @@ class BulkReviewTests(PostingFixture, Stage4TestCase):
     def check_class(self, size):
         results = [self.result, *self.add_captures(size - 1)]
         before = self.workspace()
-        self.assertContains(before, f"Ready for verification {size}")
+        self.assertContains(before, f"Ready to verify {size}")
         self.assertEqual(len(before.context["ready"]), size)
+        evidence = os.environ.get("TMP_GATE5HR2_ARTIFACTS")
+        if evidence and size == 100:
+            Path(evidence, "14-large-class.html").write_bytes(before.content)
         self.assertFalse(before.context["form"]["verified"].value())
         data = self.confirmation(before, [result.pk for result in results])
         start = perf_counter()

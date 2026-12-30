@@ -1,6 +1,8 @@
 from django.contrib import admin
 from django import forms
 
+from apps.core.admin_scope import ActiveScopeAdminMixin
+
 from .models import AcademicYear, Course, CourseOffering, FacultyAssignment, Section, Term
 from apps.grading.services import CourseOfferingSafetyService
 
@@ -17,14 +19,14 @@ class CourseOfferingAdminForm(forms.ModelForm):
 
 
 @admin.register(AcademicYear)
-class AcademicYearAdmin(admin.ModelAdmin):
+class AcademicYearAdmin(ActiveScopeAdminMixin, admin.ModelAdmin):
     list_display = ("tenant", "code", "name", "start_date", "end_date", "is_active")
     search_fields = ("code", "name")
     list_filter = ("tenant", "is_active")
 
 
 @admin.register(Term)
-class TermAdmin(admin.ModelAdmin):
+class TermAdmin(ActiveScopeAdminMixin, admin.ModelAdmin):
     list_display = ("tenant", "academic_year", "code", "name", "term_type", "sequence_no", "is_active")
     search_fields = ("code", "name")
     list_filter = ("tenant", "academic_year", "term_type", "is_active")

@@ -710,9 +710,16 @@
     </aside>
     <main class="faculty-main">
       {% if faculty_portal_identity_warning %}
+      {% if base_template == "assessment_checking/faculty_shell.html" %}
+      <details class="faculty-identity-warning ac-session-notice">
+        <summary><strong>Active session notice</strong> &middot; {{ request.user.full_name|default:request.user.username }}</summary>
+        <p class="mt-2 mb-0">{{ faculty_portal_identity_warning }}</p>
+      </details>
+      {% else %}
       <div class="faculty-identity-warning" role="alert">
         <strong>Active session notice:</strong> {{ faculty_portal_identity_warning }}
       </div>
+      {% endif %}
       {% endif %}
       {% block faculty_content %}{% endblock %}
     </main>
@@ -827,7 +834,7 @@
       </section>
     </div>
   {% endif %}
-  {% if faculty_quick_tour_enabled and not request.user.faculty_quick_tour_disabled and not privacy_consent_pending and not password_change_required %}
+  {% if base_template != "assessment_checking/faculty_shell.html" and faculty_quick_tour_enabled and not request.user.faculty_quick_tour_disabled and not privacy_consent_pending and not password_change_required %}
   <div class="faculty-tour-backdrop" id="faculty-tour-backdrop" aria-hidden="true"></div>
   <div class="faculty-tour-card" id="faculty-tour-card" role="dialog" aria-live="polite" aria-label="Faculty Portal quick tour">
     <div class="faculty-tour-title" id="faculty-tour-title"></div>

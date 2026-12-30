@@ -545,6 +545,7 @@ class PersonalizedAnswerSheetService:
                 continue
             sheets.append(
                 {
+                    "enrollment_id": enrollment.pk,
                     "student_number": enrollment.student.student_no,
                     "student_name": cls._student_name(enrollment.student),
                     "set_code": assignment.set_code,

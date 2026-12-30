@@ -22,6 +22,7 @@ from django.utils import timezone
 from PIL import Image
 
 from apps.academics.models import FacultyAssignment
+from apps.academics.services import AcademicGovernanceService
 from apps.core.services.settings import SystemSettingService
 from apps.departmental_exams.stage4_test_support import Stage4TestCase
 from apps.rbac.models import Permission, UserPermission
@@ -485,7 +486,7 @@ class ScanMigrationTests(TransactionTestCase):
                                  for row in captured.captured_queries))
             self.assertTrue(tables <= set(connection.introspection.table_names()))
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0010_capture_recovery_review")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0011_guided_activity_binding")])
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
@@ -653,6 +654,8 @@ class ScanConcurrencyTests(TransactionTestCase):
         from .scan_identity import PageReservations, lock_batch
 
         self.offering = self.assessment.offering
+        AcademicGovernanceService.set_active_scope(tenant_id=self.offering.tenant_id,
+            academic_year=self.offering.academic_year, term=self.offering.term)
         # The enrollment fixture uses the offering and the tenant/campus fields.
         enrollment = PersonalizedAnswerSheetTests._student(self, "CROSS-RACE")
         issue = services.issue_sheet(self.actor, self.assessment.sittings.get().pk, enrollment.pk, portal="ADMIN")
@@ -734,6 +737,8 @@ class ScanChainConcurrencyTests(TransactionTestCase):
         from .models import ScanPage, ScanResult
 
         self.offering = self.assessment.offering
+        AcademicGovernanceService.set_active_scope(tenant_id=self.offering.tenant_id,
+            academic_year=self.offering.academic_year, term=self.offering.term)
         issues = []
         for number in (1, 2):
             enrollment = PersonalizedAnswerSheetTests._student(self, f"CHAIN-RACE-{number}")

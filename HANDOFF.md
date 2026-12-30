@@ -1,3 +1,60 @@
+## Gate 5H-R.8 - Complete academic scope locking
+
+- Extended the existing R.6 lock to the Admin Portal year and term create and update paths, scoped inactive deletion, Django catalogue administration and the two supported demo seed and cleanup commands. Active-scope selection now takes its write lock before validating catalogue inputs on POST.
+- The resolver, permissions, validations, ScanDesk shared lock, historical reads and audited voids retain their existing behavior. No migration is required. Preserve 0011 and the frozen desktop, OMR and PDF artifacts.
+- Disposable MariaDB passed 24 tests. Eight races observed an InnoDB wait on the shared row for both orders of the tenant setting, global fallback, Admin Portal year and Admin Portal term writers. All losing replacements left their original issue active and created no new identity or reissue audit. The initial fixture lacked the two catalogue permissions. The corrected rerun passed. Django checks, migration consistency and plan, and Git whitespace checks passed.
+- Evidence and the input/writer/test matrix are in `C:/Users/Lenovo/Downloads/Gate-5H-R.8-evidence`. Next, perform focused independent re-review.
+
+## Gate 5H-R.6 - Active-term rollover race
+
+- Issuance obtains the SystemSetting content-type record in shared mode before exam preparation, offering, activity, enrollment and student locks. The active-scope writer holds the same record exclusively while setting or clearing the year and term atomically. Both lock modes last through the surrounding transaction. Tenant overrides and global fallback retain their existing meaning.
+- The same boundary covers Admin Portal scope changes, direct writes of the two settings keys, Django settings administration, baseline seeding and maintenance reset of tenant settings. Generated class preparation takes the lock before its Exam Builder locks. Existing historical reads and audited voids keep their prior authorization.
+- Disposable MariaDB observed real record waits in both orders and through the global fallback. Rollover-first rejected the old-term replacement with the original still active and no reissue audit. Issuance-first committed before rollover. Focused and Admin Portal checks passed locally. See `C:/Users/Lenovo/Downloads/Gate-5H-R.6-evidence` for the recorded connection waits and exact changed files.
+- No new migration. Preserve 0011, ScanDesk 0.5.7, OMR v1.4.3 and the calibrated Letter PDF. Next, submit for focused independent re-review.
+
+## Gate 5H-R.4 - Targeted remediation
+
+- Restored the Gate 5B.2 Departmental course-level A/B policy at new ScanDesk registration and issuance. Kept the existing Exam Builder selection, generation and manual printing behavior. Existing section-based Departmental records stay readable when authorized. Expanding ScanDesk issuance to Departmental section sets requires an explicit academic decision that supersedes the earlier restriction.
+- Authorized guided printing, advanced issuance and replacement share the locked write boundary. It checks the live term, permissions, offering snapshot, campus release and the exact recorded Grade Book target where one exists. Invalid maximum, period and inactive targets fail before identity changes. Scoped history and deliberate voiding keep their existing paths.
+- Posting completion separates the current receipt, earlier postings and the current eligible class total. Transaction exclusions and conflicts remain in immutable receipt details. The automatic Quick Guide applies elsewhere in the Faculty Portal. ScanDesk keeps the manual link.
+- Disposable MariaDB covered 37 distinct cases, with 36 passing after fixture-term corrections and one optional frozen layout skip. Four final issuance cases also passed. Chromium reproduced the old tour and verified the new receipts and manual guide at 390 and 1440 pixels.
+- No new migration. Preserve migration 0011, frozen desktop and OMR assets and the approved Letter design. Evidence and exact changed files are in `C:/Users/Lenovo/Downloads/Gate-5H-R.4-evidence`. Next, conduct independent re-review. Installed HTTPS and physical acceptance are separate.
+
+## Gate 5H-R.2 - Faculty UI refinement
+
+- The dashboard follows the supplied layout with class size, received, needs review and not-yet-received metrics, a progress bar and a clear next action. The browser refreshes progress when faculty return after time away. Physical scanner status remains in ScanDesk.
+- Assessment cards hide a separate Grade Book card only when an exact posting record establishes the link. New formative keys use a numbered editor with paste validation and preview. The class table retains evidence checks and bulk confirmation. Posting keeps its exact activity and separate unchecked undertaking. Partial and complete receipt screens display pending work.
+- Active Session Notice applies to users without a Faculty role and to superusers. ScanDesk shows the account and keeps the warning text available in the notice. Other TMP pages use the existing notice.
+- No new migration. Preserve 0011, the existing desktop package, frozen OMR, approved PDF, queues and evidence. No operational migration or deployment occurred.
+- Verified 34 distinct focused MariaDB cases across the suite and receipt rerun. The final journey and 100-sheet rerun passed. Chromium passed 70 checks across 14 states and five widths. Django system, migration consistency and plan, and Git whitespace checks passed.
+- Evidence, tests and exact changed paths are in `C:/Users/Lenovo/Downloads/Gate-5H-R.2-evidence`. Continue with independent faculty review. Installed HTTPS and physical print/scan acceptance are separate.
+
+## Gate 5H-R.1 - TMP-native faculty UI
+
+- Corrected the template integration. The shared Assessment Checking template overrode `content`, which replaced the authenticated portal shell. It now fills the portal's actual faculty or admin content block. The earlier mobile fixture also clipped the viewport.
+- Faculty can choose an eligible class and assessment from live cards, prepare a key for an unbound paper activity, open ScanDesk, review class results, approve selected results in bulk and separately confirm Grade Book posting. The web badge reports server authorization. Live scanner and queued transfer details stay in ScanDesk.
+- Synced and missing counts use distinct current eligible enrollments. Exceptions, earlier captures, scan traceability and receipt history remain available. No changes to scoring, pairing or desktop packages.
+- Disposable MariaDB passed 34 focused checks and one generated-exam journey. The journey used a 32-student class, 20 synchronized students, one recognition rerun, 3 exceptions and 17 reconciled postings. The 50- and 100-sheet verification checks used one submission each and 139 SQL statements each. Existing MariaDB conditional-uniqueness warnings remain.
+- Chromium passed 50 layout checks across ten authenticated responses at 320, 390, 430, 768 and 1440 pixels. Mobile keyboard navigation and the separate unchecked declarations were verified.
+- Django checks, migration consistency/plan and Git whitespace checks passed. No migration added for this gate. Existing 0011 remains the Gate 5H-R schema requirement.
+- See `C:/Users/Lenovo/Downloads/Gate-5H-R.1-evidence` for the exact Git inventory, test results, screenshots and retained Letter sample. Next, obtain independent UI review and keep the installed HTTPS and physical print/scan acceptance gates separate.
+
+## Gate 5H-R - Faculty ScanDesk integration
+
+- Faculty Portal now opens **TMP ScanDesk** from the main navigation. Select an examination or existing Grade Book activity for the active class. Open ScanDesk and approve the connection in the same browser. Review exceptions and missing sheets, confirm verified results in bulk, then accept the separate posting undertaking.
+- Generated examinations use the existing Personalized Answer Sheets preparation and download routes. With ScanDesk enabled and authorized, choose the class or selected students. Repeat downloads reuse active issues. Use the existing advanced replacement action to retire an issue deliberately. Manual copies and existing routes remain available.
+- Generated checking uses exact saved revision and set snapshots, current campus questionnaire entitlement and the existing scoped answer-key release for faculty. Existing expiry, revocation and edition rules continue to govern access. Faculty without a qualifying retained contribution remain outside this release path. Any independent checking window or expanded issuance authority requires an academic decision.
+- Additive migration `0011_guided_activity_binding` adds nullable, protected links to an exact Grade Book activity and period. Activity uniqueness and the paired-field constraint protect new records. Legacy records are left unbound. Roll back application code with the migration retained once links exist. Verify the migration ledger on the target environment before any separately authorized application.
+- Candidate 0.5.7 is at `D:/TMP-ScanDesk-Integration-5C/bin/Gate5HR-057`. It auto-queues eligible completed batches and can retry a typed origin-routing rejection after the route is repaired. The same assessment and current authorization are required. Legacy unspecific failures remain available for review. The Nginx template now forwards the original HTTPS authority, including a nonstandard port. No operational configuration was activated.
+- Evidence and exact changed-file inventory are in `C:/Users/Lenovo/Downloads/Gate-5H-R-evidence`. Local synthetic Grade Book run reconciled 4/4. Three rendered Letter pages kept the calibrated grid region pixel-identical at 300 DPI and carried distinct decoded QR payloads. Independent review comes next, followed by separately authorized installed HTTPS and personalized physical print/scan acceptance.
+
+### Local validation
+
+- Disposable MariaDB 11.4.9 READ COMMITTED focused run collected 60 cases. 58 passed and a retained optional physical case skipped. One legacy history-view assertion still called the new default route. After redirecting the test to the explicit advanced route, all three targeted checks passed, including that case, same-browser replacement and equivalent-course key isolation. The latter proves the underlying Builder entitlement. It does not replace a full equivalent-course physical workflow.
+- Bulk approval took one POST for both 50 and 100 ready results after evidence checks. The MariaDB suite measured 278.2 ms and 475.1 ms respectively, with 139 SQL statements each. Timings are local. The separate Grade Book undertaking and submission remain required.
+- Django system and migration consistency checks and the empty-database migration plan passed. Git whitespace check passed. Six existing MariaDB W036 warnings concern conditional uniqueness outside this change.
+- Local UI evidence contains synthetic authenticated Django responses rendered by Chrome at desktop and mobile sizes. The installed-browser HTTPS and institutional printing/scanning checks remain pending.
+
 ## 2026-12-28 - Gate 5F OMR version compatibility
 
 - Result intake accepts the exact worker versions 1.4.2 and 1.4.3. Existing canonical digests, immutable payloads and result ID conflict checks still cover the submitted version.

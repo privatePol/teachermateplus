@@ -1,6 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
-from django.db import transaction
+from apps.core.services.settings import active_scope_write
 
 from apps.navigation.models import MenuGroup, MenuItem, MenuItemPermission
 from apps.rbac.models import Permission, Role, RolePermission, UserRole
@@ -154,7 +154,7 @@ class Command(BaseCommand):
         ("audit_logs.read", "audit_logs", "read"),
     ]
 
-    @transaction.atomic
+    @active_scope_write
     def handle(self, *args, **options):
         from apps.accounts.login_obligations import lock_login_users
         lock_login_users(get_user_model().objects.values_list("pk", flat=True))

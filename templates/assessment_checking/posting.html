@@ -1,75 +1,105 @@
-{% extends 'assessment_checking/page.html' %}
+{% extends "assessment_checking/page.html" %}
+{% load static %}
 {% block assessment_content %}
-<div class="px-2 px-sm-0">
-<a href="{{ workspace }}">Back to review</a>
-<h1 class="h3">{{ assessment.title }} · Grade Book posting</h1>
-<p>{{ assessment.offering.course }} · {{ assessment.offering.section }} · {{ assessment.offering.term }}</p>
-{% if error %}
-<div class="alert alert-warning">{{ error }}</div><a href="{{ request.path }}">Start again</a>
+<a class="ac-back" href="{{ workspace }}">Back to review results</a>
+<header class="ac-heading mb-3">
+<div><p class="ac-context">{{ assessment.title }} &middot; {{ assessment.offering.course.code }} &middot; {{ assessment.offering.section.code }} &middot; {{ assessment.offering.term.name }}</p>
+<h1>{% if receipt %}{% if remaining or receipt.conflicts %}Scores posted. Results remain{% else %}Grade Book posting complete{% endif %}{% elif confirmation %}Confirm Grade Book posting{% else %}Prepare Grade Book posting{% endif %}</h1></div>
+</header>
+{% if error %}<p class="alert alert-warning" role="alert">{{ error }}</p><a class="btn btn-success ac-primary" href="{{ request.path }}">Start again</a>
 {% elif receipt %}
-<div class="ac-actions mb-3"><span class="ac-badge ac-good">Posted {{ receipt.posted }}</span>
-<span class="ac-badge ac-muted">Excluded {{ receipt.excluded }}</span><span class="ac-badge ac-warn">Conflicts {{ receipt.conflicts }}</span></div>
-<p>{{ receipt.target_snapshot.code }} · {{ receipt.target_snapshot.title }} · {{ receipt.created_at }}</p><details class="ac-panel mb-3"><summary>Receipt details</summary>Receipt {{ receipt.pk }} · Undertaking version {{ receipt.undertaking_version }}</details>
-<ul>{% for item in items %}<li>{{ item.student }} · {{ item.confirmed_score }} / {{ assessment.question_count }} · Revision {{ item.revision.number|default:"0" }}</li>{% endfor %}</ul>
+<section class="ac-surface ac-completion mb-3">
+  <h2 class="h5"><span class="ac-success-icon" aria-hidden="true">✓</span> {{ receipt.target_snapshot.title }}</h2>
+  <div class="ac-status-grid my-3" aria-label="Posting and class completion">
+    {% include "assessment_checking/metric.html" with label="Newly posted" value=receipt.posted icon="✓" tone="green" %}
+    {% include "assessment_checking/metric.html" with label="Previously posted" value=previously_posted icon="✓" %}
+    {% include "assessment_checking/metric.html" with label="Total posted" value=class_total icon="✓" tone="green" %}
+    {% include "assessment_checking/metric.html" with label="Remaining" value=remaining icon="◷" %}
+  </div>
+  {% if posted_later %}<p>{{ posted_later }} more posted after this receipt.</p>{% endif %}
+  {% if remaining %}<p>{{ remaining }} eligible student{{ remaining|pluralize }} still need{{ remaining|pluralize:"s," }} a grade from this assessment. {% if not_received %}{{ not_received }} have no current synchronized result.{% endif %}</p>{% endif %}
+  {% if receipt.conflicts %}<p class="text-danger">{{ receipt.conflicts }} existing-score conflict{{ receipt.conflicts|pluralize }} in this posting. Review the affected scores in Grade Book.</p>{% endif %}
+  <div class="ac-toolbar">
+    <a class="btn btn-success ac-primary" href="{% url 'faculty_portal:activity_scores' assessment.offering_id receipt.period_id receipt.activity_id %}">Open Grade Book</a>
+    {% if remaining or receipt.conflicts %}<a class="btn btn-outline-secondary" href="{{ workspace }}">Review remaining results</a>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ home_url }}">Return to TMP ScanDesk</a>
+  </div>
+</section>
+<details class="ac-panel">
+  <summary>Receipt and posted scores</summary>
+  <dl class="mt-3"><dt>Receipt</dt><dd>{{ receipt.pk }}</dd><dt>Activity</dt><dd>#{{ receipt.activity_id }} &middot; {{ receipt.target_snapshot.title }}</dd>
+    <dt>Confirmed by</dt><dd>{{ receipt.actor }} &middot; {{ receipt.created_at }}</dd><dt>Excluded results in this transaction</dt><dd>{{ receipt.excluded }}. This can include results posted earlier.</dd><dt>Conflicts in this transaction</dt><dd>{{ receipt.conflicts }}</dd><dt>Posting undertaking {{ receipt.undertaking_version }}</dt><dd>{{ receipt.undertaking_text }}</dd></dl>
+  <table class="table ac-table align-middle"><thead><tr><th scope="col">Student</th><th scope="col" class="ac-numeric">Score</th><th scope="col">Revision</th></tr></thead>
+  <tbody>{% for item in items %}<tr><th scope="row">{{ item.student }}</th><td class="ac-numeric"><span class="ac-score">{{ item.confirmed_score }} / {{ assessment.question_count }}</span></td><td>{{ item.revision.number|default:"0" }}</td></tr>{% endfor %}</tbody></table>
+</details>
 {% else %}
-{% if not confirmation %}
-<form method="get" class="mb-3">
-<label for="activity">Grading period and activity</label>
-<select id="activity" class="form-select" name="activity" required>
-<option value="">Choose a matching raw-score activity</option>
-{% for a in targets %}<option value="{{ a.pk }}" {% if activity.pk == a.pk %}selected{% endif %}>#{{ a.pk }} · {{ a.title }} · {{ a.template_period.name }} · {{ a.template_component.name }}{% if a.template_subcomponent %} / {{ a.template_subcomponent.name }}{% endif %} · {{ a.total_score }} points</option>{% endfor %}
-</select>
-<button class="btn btn-outline-primary mt-2">Check scores</button>
+{% if not confirmation and targets and choose_activity %}
+<form method="get" class="ac-surface mb-3">
+  <label for="activity" class="form-label">Grade Book activity</label>
+  <select id="activity" class="form-select mb-3" name="activity" required>
+  <option value="">Choose a matching activity</option>
+  {% for a in targets %}<option value="{{ a.pk }}"{% if activity.pk == a.pk %} selected{% endif %}>#{{ a.pk }} · {{ a.title }} · {{ a.template_period.name }} · {{ a.template_component.name }}{% if a.template_subcomponent %} / {{ a.template_subcomponent.name }}{% endif %} · {{ a.total_score }} points</option>{% endfor %}
+  </select>
+  <button class="btn {% if activity %}btn-outline-secondary{% else %}btn-success ac-primary{% endif %}">Check scores</button>
 </form>
-{% if not targets %}<p>No matching activity. Check the published grading template, period and maximum of {{ assessment.question_count }}. Use manual encoding for approved conversions.</p>{% endif %}
+{% elif not targets and not confirmation %}
+<p class="alert alert-info">No Grade Book activity matches this period and the maximum of {{ assessment.question_count }} points.</p>
 {% endif %}
 {% if activity %}
-<section class="card card-body mb-3" aria-labelledby="posting-activity">
+<section class="ac-surface mb-3" aria-labelledby="posting-activity">
   <h2 id="posting-activity" class="h5">{{ activity.title }} <span class="ac-badge ac-muted">Activity #{{ activity.pk }}</span></h2>
-  <dl class="row g-3 mb-0">
-    <div class="col-sm-6 col-lg-3">
-      <dt>Grading period</dt><dd class="mb-0">{{ activity.template_period.name }}</dd>
-    </div>
-    <div class="col-sm-6 col-lg-3">
-      <dt>Component</dt><dd class="mb-0">{{ activity.template_component.name }}</dd>
-    </div>
-    {% if activity.template_subcomponent %}
-    <div class="col-sm-6 col-lg-3">
-      <dt>Subcomponent</dt><dd class="mb-0">{{ activity.template_subcomponent.name }}</dd>
-    </div>
-    {% endif %}
-    <div class="col-sm-6 col-lg-3">
-      <dt>Maximum points</dt><dd class="mb-0">{{ activity.total_score }}</dd>
-    </div>
+  <dl class="ac-metrics mb-0">
+    <div><dt>Grading period</dt><dd>{{ activity.template_period.name }}</dd></div>
+    <div><dt>Component</dt><dd>{{ activity.template_component.name }}{% if activity.template_subcomponent %} / {{ activity.template_subcomponent.name }}{% endif %}</dd></div>
+    <div><dt>Maximum points</dt><dd>{{ activity.total_score }}</dd></div>
+    <div><dt>Faculty verification</dt><dd>{{ verified_students }} of {{ total_students }}</dd></div>
   </dl>
 </section>
-<p>{{ total }} current results · {{ excluded }} excluded · {{ conflicts }} existing-score conflicts.
-<a href="{% url 'faculty_portal:activity_scores' assessment.offering_id activity.template_period_id activity.pk %}">Open Grade Book</a> for authorized corrections.</p>
-<form method="post">{% csrf_token %}
-{% if confirmation %}
-<div class="alert alert-warning">{{ undertaking }}</div>
-<h2 class="h5">Confirm these {{ rows|length }} scores</h2>
-{% include "assessment_checking/scan_trace.html" %}
-<input type="hidden" name="confirmation" value="{{ confirmation }}">
-{% else %}
-<input type="hidden" name="snapshot" value="{{ snapshot }}"><input type="hidden" name="activity" value="{{ activity.pk }}">
-<p>Eligible scores are selected. Clear any you want to defer. Revision 0 uses the original recognition.</p>
-{% endif %}
-<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Student</th><th>Revision</th><th>Score</th><th>Unresolved</th><th>Selection</th></tr></thead>
-<tbody>{% for row in rows %}<tr>
-<td><a href="{% url 'assessment_checking_faculty:review_result' assessment.pk row.id %}">{{ row.result.issue.student }}</a></td>
-<td>{{ row.result.review_number|default:"0" }}</td><td>{{ row.score|default_if_none:"Pending" }} / {{ assessment.question_count }}</td><td>{{ row.unresolved }}</td>
-<td>{% if row.reason %}<span class="ac-badge {% if row.conflict %}ac-danger{% else %}ac-warn{% endif %}">{% if row.conflict %}Conflict{% else %}On hold{% endif %}</span> {{ row.reason }}
-{% elif confirmation %}<span class="ac-badge ac-good">Ready to post</span>
-{% else %}<label><input type="checkbox" name="selected" value="{{ row.id }}" checked> Ready to post</label>{% endif %}</td>
-</tr>{% empty %}<tr><td colspan="5">No current results.</td></tr>{% endfor %}</tbody></table></div>
-{% if confirmation %}
-<label class="ac-panel d-block mb-3"><input type="checkbox" name="verified" value="yes" required> I verified these scores and authorize posting to this activity.</label>
-<button class="btn btn-primary">Confirm and post {{ rows|length }} scores</button>
-<a href="?activity={{ activity.pk }}">Change selection</a>
-{% elif rows %}<button class="btn btn-primary">Review selected scores</button>{% endif %}
-</form>
-{% endif %}
-{% endif %}
+<div class="ac-status-grid mb-3">
+  {% if confirmation %}{% include "assessment_checking/metric.html" with label="Selected students" value=selected_students icon="✓" tone="green" %}
+  {% else %}{% include "assessment_checking/metric.html" with label="Ready to post" value=selected_students icon="✓" tone="green" %}{% endif %}
+  {% include "assessment_checking/metric.html" with label="Excluded" value=excluded_students icon="–" %}
+  {% include "assessment_checking/metric.html" with label="Existing-score conflicts" value=conflicts icon="!" tone="amber" %}
 </div>
+{% if conflicts %}<p class="alert alert-warning">Existing Grade Book scores require review. <a class="btn btn-outline-secondary btn-sm" href="{% url 'faculty_portal:activity_scores' assessment.offering_id activity.template_period_id activity.pk %}">Open Grade Book</a></p>{% endif %}
+{% if confirmation and excluded_rows %}
+<details class="ac-panel mb-3"{% if conflicts %} open{% endif %}><summary>Why results were excluded</summary>
+  <ul class="mb-0">{% for row in excluded_rows %}<li>{{ row.result.issue.student }} &middot; {{ row.reason|default:"Not selected for this posting." }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+<form method="post" id="ac-posting">{% csrf_token %}
+{% if confirmation %}
+  <input type="hidden" name="confirmation" value="{{ confirmation }}">
+  <fieldset class="ac-surface mb-3">
+    <legend class="h5">Faculty posting undertaking</legend>
+    <p>{{ undertaking }}</p>
+    <label class="ac-check"><input type="checkbox" name="verified" value="yes" required><span>I verified these scores and authorize posting to this activity.</span></label>
+    <div class="ac-toolbar mt-2"><button class="btn btn-success ac-primary" data-confirm-post>Confirm and post {{ rows|length }} scores</button>
+      <a class="btn btn-outline-secondary" href="?activity={{ activity.pk }}">Change selection</a></div>
+  </fieldset>
+  <details class="ac-panel mb-3"><summary>Scan traceability and verification</summary>{% include "assessment_checking/scan_trace.html" %}</details>
+{% else %}
+  <input type="hidden" name="snapshot" value="{{ snapshot }}"><input type="hidden" name="activity" value="{{ activity.pk }}">
+  {% if selected_students %}<div class="ac-toolbar ac-bulk-bar mb-3">
+    <strong data-post-count aria-live="polite">{{ selected_students }} selected</strong>
+    <button class="btn btn-success ac-primary" data-continue-post>Continue to posting</button></div>{% endif %}
+{% endif %}
+<section class="ac-surface">
+  <h2 class="h5">{% if confirmation %}Confirm these {{ rows|length }} scores{% else %}Student scores{% endif %}</h2>
+  <table class="table ac-table align-middle">
+    <thead><tr><th scope="col">Student</th><th scope="col" class="ac-numeric">Score</th><th scope="col">Status</th></tr></thead>
+    <tbody>{% for row in rows %}
+    <tr><th scope="row"><a class="ac-student-link" href="{% url 'assessment_checking_faculty:review_result' assessment.pk row.id %}">{{ row.result.issue.student.last_name }}, {{ row.result.issue.student.first_name }}</a>
+      <small class="d-block text-body-secondary">{{ row.result.issue.student.student_no }}</small></th>
+      <td class="ac-numeric">{% if row.score != None %}<span class="ac-score">{{ row.score }} / {{ assessment.question_count }}</span>{% else %}—{% endif %}{% if row.unresolved %}<small class="d-block">{{ row.unresolved }} unresolved</small>{% endif %}</td>
+      <td>{% if row.reason %}<span class="ac-badge {% if row.conflict %}ac-danger{% else %}ac-warn{% endif %}">{% if row.conflict %}Conflict{% else %}Excluded{% endif %}</span><small class="d-block">{{ row.reason }}</small>
+      {% elif confirmation %}<span class="ac-badge ac-good">Ready to post</span>
+      {% else %}<label class="ac-check"><input type="checkbox" name="selected" value="{{ row.id }}" checked><span>Ready to post<span class="visually-hidden"> for {{ row.result.issue.student }}</span></span></label>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="3">No current results.</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+</form>
+<script src="{% static 'js/assessment-checking-posting.js' %}" defer></script>
+{% endif %}
+{% endif %}
 {% endblock %}

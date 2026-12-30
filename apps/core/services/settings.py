@@ -1,8 +1,50 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
+from functools import wraps
+
+from django.contrib.contenttypes.models import ContentType
+from django.db import connections, transaction
+from django.db.models import F
+from django.db.transaction import TransactionManagementError
 
 from apps.tenants.models import SystemSetting
+
+ACTIVE_ACADEMIC_YEAR_KEY = "ACTIVE_ACADEMIC_YEAR_CODE"
+ACTIVE_ACADEMIC_TERM_KEY = "ACTIVE_TERM_CODE"
+ACTIVE_SCOPE_KEYS = {ACTIVE_ACADEMIC_YEAR_KEY, ACTIVE_ACADEMIC_TERM_KEY}
+
+
+def lock_active_scope(*, write=False):
+    """Protect tenant overrides and global fallbacks with one transaction lock."""
+    db = connections["default"]
+    if not db.in_atomic_block:
+        raise TransactionManagementError("Active academic scope requires a transaction.")
+    # The unique metadata row exists before any tenant or scope setting does.
+    anchor = ContentType.objects.filter(app_label="tenants", model="systemsetting")
+    if db.vendor == "sqlite":
+        if not anchor.update(model=F("model")):
+            raise ContentType.DoesNotExist("The active-scope lock target is missing.")
+    elif write or db.vendor not in {"mysql", "postgresql"}:
+        anchor.select_for_update().get()
+    else:
+        clause = "LOCK IN SHARE MODE" if db.vendor == "mysql" else "FOR SHARE"
+        table = db.ops.quote_name(ContentType._meta.db_table)
+        with db.cursor() as cursor:
+            cursor.execute(f"SELECT id FROM {table} WHERE app_label = %s AND model = %s {clause}",
+                           ("tenants", "systemsetting"))
+            if cursor.fetchone() is None:
+                raise ContentType.DoesNotExist("The active-scope lock target is missing.")
+
+
+def active_scope_write(fn):
+    @wraps(fn)
+    @transaction.atomic
+    def locked(*args, **kwargs):
+        lock_active_scope(write=True)
+        return fn(*args, **kwargs)
+    return locked
 
 
 class SystemSettingService:
@@ -61,13 +103,17 @@ class SystemSettingService:
     ):
         # `description` is accepted for forward compatibility with callers,
         # but the current SystemSetting model does not persist it.
-        setting, _ = SystemSetting.objects.update_or_create(
-            tenant_id=tenant_id,
-            setting_key=key,
-            defaults={
-                "setting_value": cls._stringify(value),
-                "value_type": value_type,
-                "is_active": is_active,
-            },
-        )
-        return setting
+        changes_scope = key in ACTIVE_SCOPE_KEYS
+        with transaction.atomic() if changes_scope else nullcontext():
+            if changes_scope:
+                lock_active_scope(write=True)
+            setting, _ = SystemSetting.objects.update_or_create(
+                tenant_id=tenant_id,
+                setting_key=key,
+                defaults={
+                    "setting_value": cls._stringify(value),
+                    "value_type": value_type,
+                    "is_active": is_active,
+                },
+            )
+            return setting

@@ -19,7 +19,9 @@ from apps.academics.models import (
 )
 from apps.core.services.audit import AuditService
 from apps.core.services.features import FeatureSettingsService
-from apps.core.services.settings import SystemSettingService
+from apps.core.services.settings import (
+    ACTIVE_ACADEMIC_TERM_KEY, ACTIVE_ACADEMIC_YEAR_KEY, SystemSettingService, active_scope_write,
+)
 from apps.grading.models import (
     GradeActivity,
     GradeCorrectionRequest,
@@ -35,8 +37,8 @@ from apps.notifications.models import NotificationQueue
 
 
 class AcademicGovernanceService:
-    ACTIVE_AY_KEY = "ACTIVE_ACADEMIC_YEAR_CODE"
-    ACTIVE_TERM_KEY = "ACTIVE_TERM_CODE"
+    ACTIVE_AY_KEY = ACTIVE_ACADEMIC_YEAR_KEY
+    ACTIVE_TERM_KEY = ACTIVE_ACADEMIC_TERM_KEY
     ACTIVE_GRADING_PERIOD_AUTO_ADVANCE_KEY = "ACTIVE_GRADING_PERIOD_AUTO_ADVANCE_ENABLED"
     STANDARD_PERIODS = (
         ("PRELIM", "Prelim", 1),
@@ -103,6 +105,7 @@ class AcademicGovernanceService:
         return academic_year, term
 
     @classmethod
+    @active_scope_write
     def set_active_scope(
         cls,
         *,

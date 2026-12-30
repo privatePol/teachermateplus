@@ -20,6 +20,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.academics.models import FacultyAssignment
+from apps.academics.services import AcademicGovernanceService
 from apps.core.services.settings import SystemSettingService
 from apps.departmental_exams import tests_personalized_answer_sheets as fixtures
 from apps.departmental_exams.stage4_test_support import Stage4TransactionTestCase
@@ -68,6 +69,7 @@ class IntakeLoadBenchmark(Stage4TransactionTestCase):
         self.assertEqual(connections["default"].vendor, "mysql")
         pid = int(os.environ["TMP_SCANDESK_DB_PID"])
         SystemSettingService.set("FEATURE_ASSESSMENT_CHECKING_ENABLED", True, tenant_id=self.tenant.pk, value_type="BOOL")
+        AcademicGovernanceService.set_active_scope(tenant_id=self.tenant.pk, academic_year=self.year, term=self.term)
         Permission.objects.get_or_create(code=services.FACULTY_PERMISSION,
                                          defaults={"module": "assessment_checking", "action": "manage_own"})
         Permission.objects.get_or_create(code="faculty_portal.access",

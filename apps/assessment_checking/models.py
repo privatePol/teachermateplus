@@ -30,6 +30,12 @@ class CheckingAssessment(ImmutableRecord):
     generation_revision = models.ForeignKey(
         "departmental_exams.ExamGenerationRevision", on_delete=models.PROTECT, null=True, blank=True
     )
+    grade_activity = models.OneToOneField(
+        "grading.GradeActivity", on_delete=models.PROTECT, null=True, blank=True, related_name="paper_checking",
+    )
+    grade_period = models.ForeignKey(
+        "grading.GradingTemplatePeriod", on_delete=models.PROTECT, null=True, blank=True,
+    )
     print_release = models.ForeignKey(
         "departmental_exams.QuestionnairePrintRelease", on_delete=models.PROTECT, null=True, blank=True
     )
@@ -47,6 +53,11 @@ class CheckingAssessment(ImmutableRecord):
                 name="ck_ac_generated_binding",
             ),
             models.UniqueConstraint(fields=["offering", "generation_revision"], name="uq_ac_offering_revision"),
+            models.CheckConstraint(
+                condition=(models.Q(grade_activity__isnull=True, grade_period__isnull=True)
+                           | models.Q(kind="STANDALONE", grade_activity__isnull=False, grade_period__isnull=False)),
+                name="ck_ac_grade_activity_period",
+            ),
         ]
 
     def __str__(self):

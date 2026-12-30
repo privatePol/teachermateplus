@@ -143,7 +143,8 @@ def _bound_issues(assessment, submissions):
         key = issue.answer_key
         if (issue.status != AnswerSheetIssue.Status.ACTIVE or issue.layout_version != row.data["layout"]
                 or enrollment.student_id != student.pk or not student.is_active or student.status != Student.Status.ACTIVE
-                or student.tenant_id != offering.tenant_id or enrollment.course_offering_id != offering.pk
+                or student.tenant_id != offering.tenant_id or student.campus_id != offering.campus_id
+                or enrollment.course_offering_id != offering.pk
                 or not enrollment.is_active or enrollment.enrollment_status != Enrollment.Status.ACTIVE
                 or any(getattr(enrollment, field) != snapshot[field]
                        for field in ("tenant_id", "campus_id", "academic_year_id", "term_id"))

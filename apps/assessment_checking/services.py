@@ -16,6 +16,7 @@ from apps.core.services.audit import AuditService
 from apps.core.services.features import FeatureSettingsService
 from apps.core.services.permissions import PermissionService
 from apps.core.services.scope import ScopeService
+from apps.core.services.settings import lock_active_scope
 from apps.departmental_exams.models import (
     CycleCourse, ExaminationCycle, ExamGenerationRevision, PersonalizedAnswerSheetAssignment,
     QuestionnaireLegacyCampusCoverage, QuestionnairePrintRelease,
@@ -167,6 +168,13 @@ def _require_released_revision(release, offering):
     PersonalizedAnswerSheetService._validate_offering_scope(release=release, offering=offering)
 
 
+def _require_new_generated_policy(revision):
+    if (revision.cycle_course.exam_classification == CheckingAssessment.Kind.DEPARTMENTAL
+            and revision.set_policy_snapshot):
+        raise ValidationError("Departmental Assessment Checking requires course-level Set A/B. "
+                              "This revision has section sets.")
+
+
 def _generated_sets(release, offering):
     now = timezone.now()
     if (not release.print_from <= now < release.print_until
@@ -177,8 +185,6 @@ def _generated_sets(release, offering):
     kind = revision.cycle_course.exam_classification
     if kind not in {CheckingAssessment.Kind.DEPARTMENTAL, CheckingAssessment.Kind.STANDARDIZED}:
         raise ValidationError("The examination classification must be confirmed.")
-    if kind == CheckingAssessment.Kind.DEPARTMENTAL and revision.set_policy_snapshot:
-        raise ValidationError("Departmental exams require course-level Set A/B. This revision has section sets.")
     PersonalizedAnswerSheetService._validate_generated_output(revision=revision)
     codes = PersonalizedAnswerSheetService._saved_section_codes(revision=revision, offering=offering) or ("A", "B")
     if (revision.set_policy_snapshot or {}).get("schema") == "section-sets-v1":
@@ -229,13 +235,16 @@ def _key_for_set(generated_set, count):
 
 
 @transaction.atomic
-def register(actor, offering_id, *, portal, title, question_count=None, answers=None, release_id=None):
+def register(actor, offering_id, *, portal, title, question_count=None, answers=None, release_id=None, grade_activity=None):
     offering = CourseOffering.objects.get(pk=offering_id)
     require_access(actor, offering, portal=portal)
     release = _lock_release(release_id, offering.tenant_id) if release_id else None
     offering = locked_offering(actor, offering_id, portal)
     title = _required_label(title, 160)
+    if grade_activity and (release or grade_activity.offering_id != offering.pk or grade_activity.total_score != question_count):
+        raise ValidationError("The Grade Book activity does not match this assessment.")
     if release:
+        _require_new_generated_policy(release.generation_revision)
         sets = _generated_sets(release, offering)
         revision = release.generation_revision
         kind = revision.cycle_course.exam_classification
@@ -250,7 +259,8 @@ def register(actor, offering_id, *, portal, title, question_count=None, answers=
     assessment = CheckingAssessment.objects.create(
         offering=offering, scope_snapshot=scope_snapshot(offering), title=title, kind=kind,
         question_count=question_count, generation_revision=release.generation_revision if release else None,
-        print_release=release, registered_by=actor,
+        print_release=release, registered_by=actor, grade_activity=grade_activity,
+        grade_period_id=grade_activity.template_period_id if grade_activity else None,
     )
     AssessmentSitting.objects.create(
         assessment=assessment, kind=AssessmentSitting.Kind.REGULAR, number=1, label="Regular", created_by=actor,
@@ -338,7 +348,7 @@ def _eligible_enrollment(offering, enrollment_id):
     )
     try:
         student = Student.objects.select_for_update(nowait=nowait).get(
-            pk=enrollment.student_id, tenant_id=offering.tenant_id,
+            pk=enrollment.student_id, tenant_id=offering.tenant_id, campus_id=offering.campus_id,
         )
     except Student.DoesNotExist as exc:
         raise Enrollment.DoesNotExist from exc
@@ -376,9 +386,10 @@ def _retire(issue, actor, status, reason):
 
 
 @contextmanager
-def _issuance_transaction():
+def issuance_transaction():
     try:
         with transaction.atomic():
+            lock_active_scope()
             yield
     except OperationalError as exc:
         # Translate known contention only after the issuance transaction rolls back.
@@ -387,13 +398,30 @@ def _issuance_transaction():
         raise
 
 
-@_issuance_transaction()
+def _lock_issuance(actor, assessment_id, portal):
+    from . import faculty_workflow
+
+    nowait = connection.features.has_select_for_update_nowait
+    assessment, offering, release = _lock_assessment(actor, assessment_id, portal, nowait=nowait)
+    assessment.offering = offering
+    faculty_workflow.require_active(offering)
+    faculty_workflow.require_activity(assessment, lock=True)
+    return assessment, offering, release
+
+
+@issuance_transaction()
 def issue_sheet(actor, sitting_id, enrollment_id, *, portal, replace_id=None, reason=""):
     sitting = AssessmentSitting.objects.get(pk=sitting_id)
-    assessment, offering, release = _lock_assessment(
-        actor, sitting.assessment_id, portal, nowait=connection.features.has_select_for_update_nowait,
-    )
+    assessment, offering, release = _lock_issuance(actor, sitting.assessment_id, portal)
     enrollment = _eligible_enrollment(offering, enrollment_id)
+    return _issue_locked_sheet(actor, assessment, offering, release, sitting, enrollment,
+                               portal=portal, replace_id=replace_id, reason=reason)
+
+
+def _issue_locked_sheet(actor, assessment, offering, release, sitting, enrollment, *,
+                        portal, replace_id=None, reason=""):
+    if release:
+        _require_new_generated_policy(release.generation_revision)
     history = AnswerSheetIssue.objects.filter(sitting=sitting, enrollment=enrollment)
     prior = history.order_by("-attempt").first()
     if prior:
@@ -418,6 +446,27 @@ def issue_sheet(actor, sitting_id, enrollment_id, *, portal, replace_id=None, re
            sitting_id=sitting.id, enrollment_id=enrollment.id, key_id=key.id,
            supersedes_id=prior.id if prior else None, release_id=release.id if release else None, reason=reason)
     return issue
+
+
+@issuance_transaction()
+def issue_regular(actor, assessment, enrollment_ids):
+    """Retrieve active labels or assign the first issuance; never replace implicitly."""
+    assessment, offering, release = _lock_issuance(actor, assessment.pk, "FACULTY")
+    sitting = assessment.sittings.get(number=1)
+    requested = tuple(dict.fromkeys(enrollment_ids))
+    issues = {}
+    for enrollment_id in sorted(requested):
+        enrollment = _eligible_enrollment(offering, enrollment_id)
+        active = AnswerSheetIssue.objects.filter(sitting=sitting, enrollment=enrollment, active_marker=1).first()
+        if active:
+            if active.student_id != enrollment.student_id:
+                raise ValidationError("The current enrollment does not match the issued label.")
+            issues[enrollment_id] = active
+        else:
+            issues[enrollment_id] = _issue_locked_sheet(
+                actor, assessment, offering, release, sitting, enrollment, portal="FACULTY",
+            )
+    return [issues[pk] for pk in requested]
 
 
 @transaction.atomic

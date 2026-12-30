@@ -8,6 +8,9 @@ def portal_patterns(portal):
     if portal == "FACULTY":
         from .posting_views import post_scores
         routes.extend([
+            path("assessment/<int:assessment_id>/paper/", views.activity_paper, name="activity_paper"),
+            path("offering/<int:offering_id>/activity/<int:activity_id>/", views.activity_view, name="activity"),
+            path("offering/<int:offering_id>/examination/", views.examination_view, name="examination"),
             path("assessment/<int:assessment_id>/post/", post_scores, name="post_scores"),
             path("assessment/<int:assessment_id>/scandesk/connect/", scan_launch.connect, name="scan_connect"),
             path("assessment/<int:assessment_id>/scandesk/connect/poll/", scan_launch.connect_poll, name="scan_connect_poll"),

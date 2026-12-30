@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.serializers.json import DjangoJSONEncoder
 from django.contrib.sessions.models import Session
+from apps.core.services.settings import lock_active_scope
 from django.db import connection, transaction
 from django.db.models import QuerySet
 from django.utils import timezone
@@ -418,6 +419,7 @@ class ActualDataResetService:
         deleted = []
 
         with transaction.atomic():
+            lock_active_scope(write=True)
             User.objects.update(default_tenant=None, default_campus=None, default_department=None)
 
             tenant_settings_total = cls._delete_queryset(SystemSetting.objects.filter(tenant__isnull=False))

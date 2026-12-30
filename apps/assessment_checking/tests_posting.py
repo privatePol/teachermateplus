@@ -1,4 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
 from datetime import datetime, timedelta, timezone as utc_timezone
 from threading import Event
 from time import monotonic, sleep
@@ -198,6 +200,71 @@ class PostingTests(PostingFixture, Stage4TestCase):
             self.assertNotContains(response, "Scan traceability", status_code=response.status_code)
         self.assertFalse(GradePosting.objects.exists())
 
+    def test_receipts_distinguish_partial_and_cumulative_class_posting(self):
+        def capture_for(index):
+            enrollment = roster[index]
+            issue = services.issue_sheet(self.faculty, self.issue.sitting_id, enrollment.pk, portal="FACULTY")
+            return self.capture(self.page(issue=issue), batch=uuid.uuid4())
+
+        roster = [self.enrollment, *(self._student(f"CLOSEOUT-{n:02}") for n in range(2, 33))]
+        received = [self.result, *(capture_for(n) for n in range(1, 20))]
+        review.confirm_selected(self.faculty, "FACULTY", self.assessment.pk,
+                                {result.pk: 0 for result in received[1:]}, "Checked synthetic originals.")
+
+        def post(results):
+            preview = self.confirmation_preview(self.activity, results)
+            posted = self.client.post(self.path, {"confirmation": preview.context["confirmation"], "verified": "yes"},
+                                      secure=True)
+            self.assertEqual(posted.status_code, 302)
+            return posted.url, self.client.get(posted.url, secure=True)
+
+        partial_url, partial = post(received[:17])
+        self.assertEqual([partial.context[key] for key in ("previously_posted", "class_total", "remaining", "not_received")],
+                         [0, "17/32", 15, 12])
+        self.assertEqual(partial.context["receipt"].excluded, 3)
+        self.assertContains(partial, "Newly posted 17")
+
+        rest = [capture_for(n) for n in range(20, 32)]
+        review.confirm_selected(self.faculty, "FACULTY", self.assessment.pk, {result.pk: 0 for result in rest},
+                                "Checked synthetic originals.")
+        _, complete = post([*received[17:], *rest])
+        self.assertEqual([complete.context[key] for key in ("previously_posted", "class_total", "remaining")],
+                         [17, "32/32", 0])
+        self.assertEqual(complete.context["receipt"].excluded, 17)
+        self.assertContains(complete, "Newly posted 15")
+        self.assertEqual(PostingReceipt.objects.filter(assessment=self.assessment).count(), 32)
+        old = self.client.get(partial_url, secure=True)
+        self.assertEqual(old.context["class_total"], "32/32")
+        self.assertEqual(old.context["posted_later"], 15)
+        self.assertNotContains(complete, 'id="faculty-tour-card"')
+        self.assertContains(complete, 'id="faculty-quick-guide-link"')
+        folder = os.environ.get("TMP_GATE5HR4_ARTIFACTS")
+        if folder:
+            Path(folder, "partial.html").write_bytes(partial.content)
+            Path(folder, "complete.html").write_bytes(complete.content)
+            guide = self.client.get(reverse("faculty_portal:guide"), secure=True)
+            self.assertEqual(guide.status_code, 200)
+            Path(folder, "manual-guide.html").write_bytes(guide.content)
+
+    def test_receipt_preserves_genuine_existing_score_conflicts(self):
+        enrollment = self._student("CLOSEOUT-CONFLICT")
+        issue = services.issue_sheet(self.faculty, self.issue.sitting_id, enrollment.pk, portal="FACULTY")
+        conflicted = self.capture(self.page(issue=issue), batch=uuid.uuid4())
+        self.approve_capture(conflicted)
+        FacultyGradingService.upsert_activity_scores(
+            user=self.faculty, activity=self.activity,
+            score_payload=[dict(student_id=enrollment.student_id, raw_score=1)],
+        )
+        preview = self.confirmation_preview(self.activity, [self.result])
+        posted = self.client.post(self.path, {"confirmation": preview.context["confirmation"], "verified": "yes"}, secure=True)
+        self.assertEqual(posted.status_code, 302)
+        result = self.client.get(posted.url, secure=True)
+        self.assertEqual(result.context["receipt"].conflicts, 1)
+        self.assertEqual(result.context["remaining"], 1)
+        self.assertEqual(result.context["class_total"], "1/2")
+        self.assertContains(result, "1 existing-score conflict in this posting")
+        self.assertEqual(StudentActivityScore.objects.get(activity=self.activity, student=enrollment.student).raw_score, 1)
+
     def test_ready_to_post_preview_keeps_faculty_undertaking_unchecked(self):
         response = self.client.get(self.path, {"activity": self.activity.pk}, secure=True)
         self.assertContains(response, "Ready to post")
@@ -223,7 +290,7 @@ class PostingTests(PostingFixture, Stage4TestCase):
             response = self.client.post(self.path, form, secure=True)
             self.assertEqual(response.status_code, 302, response.content[:200])
             self.assertEqual(self.client.post(self.path, form, secure=True).url, response.url)
-        self.assertContains(self.client.get(response.url, secure=True), "Posted 1")
+        self.assertContains(self.client.get(response.url, secure=True), "Newly posted 1")
         item = PostingReceipt.objects.get()
         self.assertEqual((item.initial_score, item.confirmed_score, item.grade.raw_score), (4, 2, 2))
         self.assertEqual(item.revision.number, 2)
@@ -781,7 +848,7 @@ class PostingMigrationTests(PostingFixture, Stage4TransactionTestCase):
         from django.db.migrations.executor import MigrationExecutor
         previous = [("assessment_checking", "0006_scan_review_revision")]
         original = [("assessment_checking", "0007_grade_posting")]
-        latest = [("assessment_checking", "0010_capture_recovery_review")]
+        latest = [("assessment_checking", "0011_guided_activity_binding")]
         try:
             executor = MigrationExecutor(connection)
             executor.migrate(previous)

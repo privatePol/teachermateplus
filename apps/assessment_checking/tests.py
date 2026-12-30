@@ -14,6 +14,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.academics.services import AcademicGovernanceService
 from apps.academics.models import FacultyAssignment
 from apps.auditlog.models import AuditLog
 from apps.departmental_exams import set_modes
@@ -57,6 +58,7 @@ class CheckingTests(Stage4TestCase):
                                            ("admin_portal.access", "departmental_exams.manage_exam_generation"))
         self.parent = self.make_course()
         self.offering = self.parent.offering_snapshots.get().offering
+        AcademicGovernanceService.set_active_scope(tenant_id=self.tenant.pk, academic_year=self.year, term=self.term)
         self.assignment = FacultyAssignment.objects.create(
             tenant=self.tenant, campus=self.campus, offering=self.offering,
             faculty_user=self.faculty, response_status="ACCEPTED", is_primary=True,
@@ -107,7 +109,7 @@ class CheckingTests(Stage4TestCase):
         original = self.issue(assessment)
         client = Client()
         client.force_login(self.faculty)
-        route = reverse("assessment_checking_faculty:detail", args=[assessment.pk])
+        route = reverse("assessment_checking_faculty:detail", args=[assessment.pk]) + "?advanced=1"
 
         def measure():
             with CaptureQueriesContext(connection) as queries:
@@ -272,6 +274,9 @@ class CheckingTests(Stage4TestCase):
             CycleCourse.objects.filter(pk=self.parent.pk).update(exam_classification=classification)
         self.parent.refresh_from_db()
         self.offering = self.parent.offering_snapshots.get().offering
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.pk, academic_year=self.offering.academic_year, term=self.offering.term,
+        )
         self.assignment = FacultyAssignment.objects.create(
             tenant=self.tenant, campus=self.campus, offering=self.offering, faculty_user=self.faculty,
             response_status="ACCEPTED", is_primary=True, accepted_by=self.faculty, accepted_at=timezone.now(),
@@ -598,16 +603,89 @@ class SectionCheckingTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
         delegate = self.make_user("section-checking-delegate", offering.department,
                                   ("admin_portal.access", services.ADMIN_PERMISSION), campus=self.campus)
         SystemSettingService.set("FEATURE_ASSESSMENT_CHECKING_ENABLED", True, tenant_id=self.tenant.id, value_type="BOOL")
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.pk, academic_year=offering.academic_year, term=offering.term,
+        )
         return parent, offering, revision, release, delegate
 
-    def test_departmental_section_policy_is_held_without_mutating_exam(self):
+    def test_departmental_section_pair_requires_policy_approval_for_new_issuance(self):
         parent, offering, revision, release, delegate = self._section_exam("DEPARTMENTAL")
-        original = revision.set_policy_snapshot
-        with self.assertRaisesMessage(ValidationError, "Departmental exams require course-level Set A/B"):
-            services.register(delegate, offering.pk, portal="ADMIN", title="Incompatible", release_id=release.pk)
-        self.assertFalse(CheckingAssessment.objects.filter(offering=offering).exists())
-        revision.refresh_from_db()
-        self.assertEqual(original, revision.set_policy_snapshot)
+        contribution = FacultyContribution.objects.get(cycle_course=parent, source_campus=self.campus)
+        enrollment = self.enroll(offering, "DEPT-SECTION")
+        PersonalizedAnswerSheetService.prepare(contribution=contribution, release_id=release.pk,
+                                               offering_id=offering.pk, actor=contribution.faculty_user)
+        with self.assertRaisesMessage(ValidationError, "Departmental Assessment Checking requires course-level Set A/B"):
+            services.register(delegate, offering.pk, portal="ADMIN", title="Departmental", release_id=release.pk)
+        self.assertFalse(CheckingAssessment.objects.filter(generation_revision=revision).exists())
+        # Simulate an existing registration and issue created before the guard was restored.
+        with patch.object(services, "_require_new_generated_policy"):
+            assessment = services.register(delegate, offering.pk, portal="ADMIN", title="Departmental", release_id=release.pk)
+            issue = services.issue_sheet(delegate, assessment.sittings.get().pk, enrollment.pk, portal="ADMIN")
+        with self.assertRaisesMessage(ValidationError, "course-level Set A/B"):
+            services.issue_sheet(delegate, issue.sitting_id, enrollment.pk, portal="ADMIN",
+                                 replace_id=issue.pk, reason="Damaged sheet")
+        self.assertEqual(services.resolve_qr(delegate, services.qr_token(issue), portal="ADMIN").pk, issue.pk)
+        self.assertEqual(assessment.sittings.get().issues.count(), 1)
+        self.assertEqual(issue.answer_key.set_code, issue.personalized_assignment.set_code)
+        self.assertEqual(issue.answer_key.answers, list(issue.answer_key.generated_set.items.order_by("position")
+                                                       .values_list("correct_answer_snapshot", flat=True)))
+        self.assertEqual(issue.answer_key.generated_set.generation_revision_id, revision.pk)
+
+    def test_existing_personalized_route_creates_and_reprints_exact_labels(self):
+        parent, offering, revision, release, _ = self._section_exam("STANDARDIZED")
+        contribution = FacultyContribution.objects.get(cycle_course=parent, source_campus=self.campus)
+        faculty = contribution.faculty_user
+        permission = Permission.objects.get(code=services.FACULTY_PERMISSION)
+        UserPermission.objects.create(user=faculty, permission=permission, tenant=self.tenant,
+                                      campus=self.campus, grant_type="ALLOW")
+        AcademicGovernanceService.set_active_scope(
+            tenant_id=self.tenant.pk, academic_year=offering.academic_year, term=offering.term,
+        )
+        first = self.enroll(offering, "PDF-001")
+        self.enroll(offering, "PDF-002")
+        client = Client()
+        client.force_login(faculty)
+        args = [contribution.pk, release.pk, offering.pk]
+        prepare = reverse("departmental_exams:personalized_answer_sheet_prepare", args=args)
+        response = client.post(prepare, {"scan_print":"yes", "selection":"selected", "student":[first.pk]}, secure=True)
+        self.assertEqual(response.status_code, 302)
+        pdf = client.get(response.url, secure=True)
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        issue = AnswerSheetIssue.objects.get(sitting__assessment__generation_revision=revision)
+        self.assertEqual(issue.enrollment_id, first.pk)
+        self.assertEqual(issue.answer_key.set_code, issue.personalized_assignment.set_code)
+        again = client.post(prepare, {"scan_print":"yes"}, secure=True)
+        self.assertEqual(again.status_code, 302)
+        class_pdf = client.get(again.url, secure=True)
+        self.assertEqual(class_pdf.status_code, 200)
+        self.assertEqual(AnswerSheetIssue.objects.count(), 2)
+        self.assertEqual(client.get(response.url, secure=True).status_code, 200)
+        self.assertEqual(AnswerSheetIssue.objects.get(enrollment=first).pk, issue.pk)
+        from apps.assessment_checking.scan_views import _require_scope
+        from apps.departmental_exams.models import AnswerKeyRelease
+        assessment = issue.sitting.assessment
+        with self.assertRaises(PermissionDenied):
+            _require_scope(faculty, assessment, "FACULTY")
+        now = timezone.now()
+        key_release = AnswerKeyRelease.objects.create(
+            cycle_course=parent, recipient_course=parent, generation_revision=revision, target_campus=self.campus,
+            available_from=now-timezone.timedelta(minutes=1), available_until=now+timezone.timedelta(hours=1),
+            released_by=self.admin, attestation_version="fixture",
+        )
+        _require_scope(faculty, assessment, "FACULTY")
+        AnswerKeyRelease.objects.filter(pk=key_release.pk).update(
+            status="REVOKED", active_marker=None, revoked_by=self.admin, revoked_at=now,
+        )
+        with self.assertRaises(PermissionDenied):
+            _require_scope(faculty, assessment, "FACULTY")
+        folder = os.environ.get("TMP_GATE5HR_ARTIFACTS")
+        if folder:
+            Path(folder,"generated-letter.pdf").write_bytes(class_pdf.content)
+        SystemSettingService.set("FEATURE_ASSESSMENT_CHECKING_ENABLED", False, tenant_id=self.tenant.pk, value_type="BOOL")
+        manual = reverse("departmental_exams:personalized_answer_sheet_print", args=[*args, "all"])
+        self.assertEqual(client.get(manual, secure=True).status_code, 200)
+        self.assertEqual(client.get(response.url, secure=True).status_code, 403)
 
     def test_standardized_uses_exact_saved_section_pair(self):
         parent, offering, revision, release, delegate = self._section_exam("STANDARDIZED")
@@ -717,4 +795,4 @@ class CheckingMigrationTests(TransactionTestCase):
             self.assertTrue(self.tables <= set(connection.introspection.table_names()))
             self.assertEqual(AnswerSheetIssue.objects.get(pk=issue.pk).answer_key.answers, ["B"])
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0010_capture_recovery_review")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0011_guided_activity_binding")])

@@ -42,36 +42,47 @@ def authority(actor, assessment, *, lock=False):
     _require_scope(actor, assessment, "FACULTY")
 
 
-def activities(assessment, *, lock_id=None):
-    offering = assessment.offering
+def activity_options(offering):
     template = FacultyGradingService.resolve_template_for_offering(offering)
     if template.tenant_id != offering.tenant_id or not template.is_active or not template.is_published:
         raise PermissionDenied
-    targets = GradeActivity.objects.filter(
+    return GradeActivity.objects.filter(
         offering=offering, tenant_id=offering.tenant_id, campus_id=offering.campus_id,
-        is_active=True, total_score=assessment.question_count, template_period__template=template,
+        is_active=True, template_period__template=template,
         template_period__is_active=True, template_component__is_active=True,
         template_component__template_period_id=F("template_period_id"),
     ).select_related("template_period", "template_component", "template_subcomponent", "template_detail")
+
+
+def supports_paper(target):
+    sub, detail = target.template_subcomponent, target.template_detail
+    return (
+        1 <= target.total_score <= 75 and target.total_score == int(target.total_score)
+        and (not sub or (sub.is_active and sub.template_component_id == target.template_component_id))
+        and (not detail or (detail.is_active and sub and detail.template_subcomponent_id == sub.pk))
+        and FacultyGradingService.resolve_score_input_mode(
+            template_component=target.template_component, template_subcomponent=sub, template_detail=detail,
+        ) == ScoreInputMode.RAW_BASE50
+    )
+
+
+def activities(assessment, *, lock_id=None, lock_nowait=False):
+    targets = activity_options(assessment.offering).filter(total_score=assessment.question_count)
     cycle = assessment.generation_revision.cycle_course.cycle if assessment.generation_revision_id else None
     bound = GradePosting.objects.filter(assessment=assessment).values("activity_id", "period_id").first()
+    if assessment.grade_activity_id:
+        targets = targets.filter(pk=assessment.grade_activity_id, template_period_id=assessment.grade_period_id)
     if bound:
         targets = targets.filter(pk=bound["activity_id"], template_period_id=bound["period_id"])
     targets = targets.exclude(pk__in=GradePosting.objects.exclude(assessment=assessment).values("activity_id"))
+    targets = targets.exclude(pk__in=CheckingAssessment.objects.exclude(pk=assessment.pk).values("grade_activity_id")
+                              .filter(grade_activity_id__isnull=False))
     if lock_id is not None:
-        targets = targets.filter(pk=lock_id).select_for_update()
+        targets = targets.filter(pk=lock_id).select_for_update(nowait=lock_nowait)
     for target in targets.order_by("template_period__sequence_no", "title", "pk"):
         if cycle and GradingGovernanceService._normalize_period_key(target.template_period.code) != cycle.exam_period:
             continue
-        sub, detail = target.template_subcomponent, target.template_detail
-        if sub and (not sub.is_active or sub.template_component_id != target.template_component_id):
-            continue
-        if detail and (not detail.is_active or not sub or detail.template_subcomponent_id != sub.pk):
-            continue
-        mode = FacultyGradingService.resolve_score_input_mode(
-            template_component=target.template_component, template_subcomponent=sub, template_detail=detail,
-        )
-        if mode == ScoreInputMode.RAW_BASE50:
+        if supports_paper(target):
             yield target
 
 

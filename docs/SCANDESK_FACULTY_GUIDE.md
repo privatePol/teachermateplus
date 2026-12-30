@@ -1,4 +1,27 @@
-# Open ScanDesk
+# Check assessments with TMP ScanDesk
+
+1. In the Faculty Portal, open **Assessment Checking → TMP ScanDesk**. Choose the correct class and a released examination or existing Grade Book activity. A paper quiz needs its A–D key the first time it is set up.
+2. For generated examinations, get the QR copies from **Personalized Answer Sheets**. Select the class or individual students. Print the PDF on Letter at **Actual Size (100%)**. Downloading again keeps the same QR. Use the authorized replacement action for a sheet that needs a new QR.
+3. Select **Open ScanDesk** and **Approve connection**. Verify the assessment title, then select **Start Scan**. Candidate 0.5.7 queues completed authorized batches automatically. Use **Synchronize Results** if a batch needs manual attention. Resolve a paused transfer under the same assessment.
+4. Open **Review results** to check student identities, missing sheets, scores and exceptions. Verify the original papers or evidence, select the checked results and confirm them together. Review the Grade Book activity and complete the separate posting undertaking when ready.
+
+Manual exam printing remains available. Use **Advanced options** for a replacement, special sitting, device management or manual recovery.
+
+## Working through a class
+
+Choose the exam or activity and section in TMP ScanDesk. For a formative key, select A–D for each question or preview and apply a pasted sequence. Save when the answer count reaches the required number.
+
+The scanning dashboard shows how many eligible students have current results in TeacherMate+. Choose a status card to filter the class table. For an exception, compare the result with the original sheet or retained scan. Use the bulk toolbar to verify only checked sheets in the current view. Review the exact Grade Book activity and complete the separate faculty undertaking before posting.
+
+View the posting receipt for new scores and the current eligible class total. **Previously posted** identifies earlier receipts. **Remaining** shows students still without a grade from this assessment. Open **Receipt and posted scores** for transaction exclusions and conflicts. Use **Quick Guide** when you need help.
+
+## Class progress and review filters
+
+The ScanDesk page shows the current campus and academic term. Use the campus selector when more than one campus is authorized. Use the course and assessment filters to narrow the cards. In the assessment, **Synchronized** counts students with results received by TeacherMate+. Check the desktop for transfers still waiting.
+
+In **Review results**, choose a status card to filter the class. **All results** brings the class view back. Use **Needs review** for unresolved marks and **Missing sheets** for students without a current synchronized result. Complete the separate faculty posting undertaking after verification. Use **Receipt and posted scores** to inspect the posting history.
+
+## Open ScanDesk
 
 From a faculty assessment, select **Open ScanDesk**, then **Approve connection** in the same tab. Allow your browser to open ScanDesk if prompted. Check the assessment title and verified connection badge in ScanDesk before starting. Use **Synchronize Results** when the saved batch is ready.
 

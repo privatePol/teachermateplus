@@ -272,6 +272,18 @@ def portal_menu(request):
                         if node["item"].code != "DE_EXAM_PLANNING_READINESS"
                     ]
                 menu = [group for group in menu if group["items"]]
+    if portal == "FACULTY":
+        sequence = ("DEPARTMENTAL_EXAMS", "ASSESSMENT_CHECKING", "FACULTY_ATTENDANCE")
+        positions = [index for index, entry in enumerate(menu) if entry["group"].code in sequence]
+        ordered = sorted((menu[index] for index in positions), key=lambda entry: sequence.index(entry["group"].code))
+        for index, entry in zip(positions, ordered, strict=True):
+            menu[index] = entry
+            if entry["group"].code == "DEPARTMENTAL_EXAMS":
+                entry["group"].label = "Exam Builder"
+            if entry["group"].code == "ASSESSMENT_CHECKING":
+                for node in entry["items"]:
+                    if node["item"].code == "ASSESSMENT_CHECKING_HOME":
+                        node["item"].label = "TMP ScanDesk"
     _mark_departmental_exam_active_menu(request, menu, portal)
     admin_academic_performance_insights_enabled = False
     faculty_quick_tour_enabled = False

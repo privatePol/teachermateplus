@@ -1,0 +1,53 @@
+{% extends "assessment_checking/page.html" %}
+{% load static %}
+{% block assessment_content %}
+<a class="ac-back" href="{{ home_url }}">Back to TMP ScanDesk</a>
+<section class="ac-surface ac-dashboard" id="ac-dashboard" aria-labelledby="ac-dashboard-title">
+  <header class="ac-heading">
+    <div>
+      <p class="ac-context">{{ assessment.title }} &middot; {{ offering.campus.name }} &middot; {{ offering.term.name }}</p>
+      <h1 id="ac-dashboard-title">{{ offering.course.code }} — {{ offering.course.title }}</h1>
+      <p class="ac-context">Section {{ offering.section.code }} &middot; {{ assessment.question_count }} questions</p>
+    </div>
+    <span class="ac-badge {% if available %}ac-good{% else %}ac-warn{% endif %}">{% if available %}Answer key ready{% else %}Checking unavailable{% endif %}</span>
+  </header>
+  <div class="ac-dashboard-metrics" aria-label="Class metrics">
+    {% include "assessment_checking/metric.html" with label="Students" value=progress.students icon="♙" %}
+    {% include "assessment_checking/metric.html" with label="Received" value=progress.synchronized icon="✓" tone="green" %}
+    {% include "assessment_checking/metric.html" with label="Needs review" value=progress.needs_review icon="!" tone="amber" %}
+    {% include "assessment_checking/metric.html" with label="Not yet received" value=progress.missing icon="◷" %}
+  </div>
+  <div class="ac-progress-group">
+    <div class="ac-spread"><strong>Scanning progress</strong>{% if progress.students %}<strong class="text-success">{{ progress.percent|floatformat:"-1" }}%</strong>{% endif %}</div>
+    {% if progress.students %}
+    <progress class="ac-progress" value="{{ progress.synchronized }}" max="{{ progress.students }}" aria-label="{{ progress.synchronized }} of {{ progress.students }} answer sheets received by TMP"></progress>
+    <p class="ac-context">{{ progress.synchronized }} of {{ progress.students }} answer sheets received by TMP</p>
+    {% else %}<p class="ac-context">No eligible students in this section.</p>{% endif %}
+  </div>
+  <div class="ac-next">
+    <div class="ac-spread"><h2 class="h6 mb-0">Next available actions</h2>
+      {% if authorized %}<span class="ac-badge ac-good">Connection authorized</span>{% endif %}</div>
+    {% if launch_url %}
+      <a href="{{ launch_url }}" class="btn btn-success ac-primary">{% if authorized %}Continue scanning{% else %}Open ScanDesk{% endif %}</a>
+    {% elif available %}<p class="alert alert-warning mb-0">Use the secure TeacherMate+ address to open ScanDesk.</p>
+    {% else %}<p class="alert alert-warning mb-0">Check the examination release and your current access.</p>{% endif %}
+    {% if progress.synchronized and available %}
+    <a href="{% url 'assessment_checking_faculty:review_workspace' assessment.pk %}" class="btn btn-outline-success">Review results ({{ progress.synchronized }})</a>
+    {% endif %}
+  </div>
+  <div class="ac-toolbar ac-dashboard-tools">
+    {% if assessment.grade_activity_id and progress.students and available %}
+    <form method="post" action="{% url 'assessment_checking_faculty:activity_paper' assessment.pk %}">{% csrf_token %}
+      <button class="btn btn-outline-secondary">Print class answer sheets</button>
+    </form>
+    {% elif print_url %}<a class="btn btn-outline-secondary" href="{{ print_url }}">Personalized Answer Sheets</a>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ request.path }}">Refresh progress</a>
+  </div>
+  <p class="ac-context mb-0" data-refresh-status role="status"></p>
+</section>
+<details class="ac-panel mt-3"><summary>Advanced and troubleshooting</summary>
+  <p class="ac-context">Check ScanDesk for the scanner status and sheets still waiting to transfer.</p>
+  <a class="btn btn-outline-secondary" href="?advanced=1">Manage this assessment</a>
+</details>
+<script src="{% static 'js/assessment-checking-progress.js' %}" defer></script>
+{% endblock %}

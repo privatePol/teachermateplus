@@ -13,7 +13,7 @@ from apps.enrollment.models import Enrollment
 
 from . import services
 from .models import CheckingAssessment, AssessmentSitting, AnswerSheetIssue
-from .printing import sheet_pdf
+from .printing import sheet_pdf, sheets_pdf
 
 
 class RegistrationForm(forms.Form):
@@ -63,7 +63,7 @@ def _route(portal, name, **kwargs):
 def _render(request, template, portal, **context):
     return render(request, f"assessment_checking/{template}.html", {
         "portal": portal,
-        "base_template": "admin_portal/base.html" if portal == "ADMIN" else "faculty_portal/base.html",
+        "base_template": f"assessment_checking/{portal.lower()}_shell.html",
         "home_url": _route(portal, "index"),
         **context,
     })
@@ -72,6 +72,12 @@ def _render(request, template, portal, **context):
 @require_http_methods(["GET", "POST"])
 def index(request, portal):
     tenant, campus = _portal(request, portal)
+    if portal == "FACULTY" and request.method == "GET" and not request.GET.get("advanced"):
+        from .faculty_dashboard import landing
+        return _render(request, "guided", portal, **landing(
+            request.user, tenant, campus, request.GET.get("offering"), request.GET.get("kind"),
+            request.scope["campus_ids"], request.GET.get("period"),
+        ))
     offerings = []
     for offering in CourseOffering.objects.filter(tenant_id=tenant, campus_id=campus, is_active=True, status="OPEN"
                                                  ).select_related("course", "section"):
@@ -91,6 +97,46 @@ def index(request, portal):
             resolved = None
             error = "Sheet identifier is invalid, retired, or unavailable in this scope."
     return _render(request, "index", portal, offerings=offerings, resolved=resolved, error=error)
+
+
+@require_http_methods(["GET", "POST"])
+def activity_view(request, offering_id, activity_id):
+    from . import faculty_workflow, posting
+    offering = _offering(request, "FACULTY", offering_id)
+    faculty_workflow.require_active(offering)
+    activity = get_object_or_404(posting.activity_options(offering), pk=activity_id)
+    if not posting.supports_paper(activity):
+        raise PermissionDenied
+    existing = getattr(activity, "paper_checking", None)
+    if request.method == "GET" and existing:
+        faculty_workflow.require_activity(existing)
+        return redirect(_route("FACULTY", "detail", assessment_id=existing.pk))
+    error = ""
+    if request.method == "POST":
+        try:
+            assessment = faculty_workflow.formative_context(request.user, offering, activity.pk, request.POST.get("answers", ""))
+        except ValidationError as exc:
+            error = " ".join(exc.messages)
+        else:
+            return redirect(_route("FACULTY", "detail", assessment_id=assessment.pk))
+    count = int(activity.total_score)
+    blocks = [dict(start=start, end=min(start + 14, count), questions=range(start, min(start + 14, count) + 1))
+              for start in range(1, count + 1, 15)]
+    return _render(request, "activity", "FACULTY", activity=activity, offering=offering, error=error,
+                   question_blocks=blocks, entered_answers=request.POST.get("answers", "")[:150])
+
+
+@require_http_methods(["POST"])
+def examination_view(request, offering_id):
+    from . import faculty_workflow
+    offering = _offering(request, "FACULTY", offering_id)
+    faculty_workflow.require_active(offering)
+    choice = request.POST.get("examination", "")
+    for contribution, release in faculty_workflow.exams(request.user, offering):
+        if choice == f"{contribution.pk}:{release.pk}":
+            assessment = faculty_workflow.generated_context(request.user, offering, release.pk)
+            return redirect(_route("FACULTY", "detail", assessment_id=assessment.pk))
+    raise PermissionDenied("This exam is unavailable for this section.")
 
 
 @require_http_methods(["GET", "POST"])
@@ -129,6 +175,39 @@ def offering_view(request, portal, offering_id):
     return _render(request, "offering", portal, offering=offering, form=form, assessments=assessments)
 
 
+def paper_response(issues):
+    response = HttpResponse(sheets_pdf(issues, personalized=True), content_type="application/pdf")
+    response["Content-Disposition"] = 'inline; filename="personalized-letter-sheets.pdf"'
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+@require_http_methods(["GET", "POST"])
+def activity_paper(request, assessment_id):
+    from urllib.parse import urlencode
+    from . import faculty_workflow
+    tenant, campus = _portal(request, "FACULTY")
+    assessment = get_object_or_404(
+        CheckingAssessment, pk=assessment_id, grade_activity__isnull=False,
+        offering__tenant_id=tenant, offering__campus_id=campus,
+    )
+    offering = _scoped_offering(request, "FACULTY", assessment.offering_id, tenant, campus)
+    faculty_workflow.require_active(offering)
+    if request.method == "POST":
+        try:
+            issues = faculty_workflow.issue_regular(request.user, assessment,
+                services.eligible_enrollments(offering).values_list("pk", flat=True))
+            if not issues:
+                raise ValidationError("No eligible students are available.")
+        except (ValidationError, Enrollment.DoesNotExist):
+            return HttpResponse("Current answer sheets are unavailable. Check the roster and issuance history.", status=409)
+        ticket = faculty_workflow.paper_ticket(request.user, assessment, issues)
+        return redirect(request.path + "?" + urlencode({"issued": ticket}))
+    return paper_response(faculty_workflow.issued_paper(
+        request.user, offering, request.GET.get("issued", ""), assessment_id=assessment.pk,
+    ))
+
+
 @require_http_methods(["GET", "POST"])
 def detail(request, portal, assessment_id):
     from .scan_launch import connection_url
@@ -139,6 +218,34 @@ def detail(request, portal, assessment_id):
     if assessment.scope_snapshot != services.scope_snapshot(offering):
         raise PermissionDenied("The offering identity has changed.")
     error = ""
+    status = 200
+    if portal == "FACULTY" and request.method == "GET" and not request.GET.get("advanced"):
+        from . import faculty_dashboard, faculty_workflow
+        from .scan_views import _digest, _require_scope, scan_origin
+        from .models import ScanDevice
+        from django.utils import timezone
+
+        progress = faculty_dashboard.progress(assessment)
+        available = True
+        try:
+            _require_scope(request.user, assessment, portal)
+        except PermissionDenied:
+            available = False
+        authorized = available and request.is_secure() and ScanDevice.objects.filter(
+            assessment=assessment, operator=request.user, portal=portal, activated_at__isnull=False,
+            revoked_at__isnull=True, expires_at__gt=timezone.now(),
+            account_stamp=_digest(request.user.get_session_auth_hash()),
+            activation_origin__in=[scan_origin(request), ""],
+        ).exists()
+        print_url = ""
+        if assessment.generation_revision_id:
+            for contribution, release in faculty_workflow.exams(request.user, offering):
+                if release.generation_revision_id == assessment.generation_revision_id:
+                    print_url = reverse("departmental_exams:personalized_answer_sheet_overview", args=[contribution.pk, release.pk])
+                    break
+        return _render(request, "guided_assessment", portal, assessment=assessment, offering=offering,
+                       progress=progress, available=available, authorized=authorized, print_url=print_url,
+                       launch_url=connection_url(request, assessment, portal) if available else "")
     if request.method == "POST":
         form = ActionForm(request.POST)
         if form.is_valid():
@@ -159,13 +266,17 @@ def detail(request, portal, assessment_id):
                             request.user, sitting.id, data["enrollment"], portal=portal,
                             replace_id=data["issue"] if action == "replace" else None, reason=data["text"],
                         )
+                        if assessment.generation_revision_id or assessment.grade_activity_id:
+                            return paper_response([issue])
                         response = HttpResponse(sheet_pdf(issue), content_type="application/pdf")
                         response["Content-Disposition"] = f'inline; filename="answer-sheet-{issue.public_id.hex}.pdf"'
                         response["Cache-Control"] = "private, no-store"
                         return response
                 return redirect(_route(portal, "detail", assessment_id=assessment.id))
-            except (ValidationError, PermissionDenied, Enrollment.DoesNotExist,
-                    services.PersonalizedAnswerSheetAssignment.DoesNotExist) as exc:
+            except PermissionDenied:
+                raise
+            except (ValidationError, Enrollment.DoesNotExist, services.PersonalizedAnswerSheetAssignment.DoesNotExist) as exc:
+                status = 409
                 error = " ".join(exc.messages) if isinstance(exc, ValidationError) else "Enrollment or prepared assignment unavailable."
         else:
             error = "Select a valid action."
@@ -179,5 +290,7 @@ def detail(request, portal, assessment_id):
     issues = AnswerSheetIssue.objects.filter(sitting__assessment=assessment, student__tenant_id=tenant).select_related(
         "sitting", "student", "answer_key", "replacement"
     ).order_by("sitting__number", "enrollment_id", "-attempt")
-    return _render(request, "detail", portal, launch_url=connection_url(request, assessment, portal), assessment=assessment, offering=offering,
-                   enrollments=enrollments, sittings=sittings, issues=issues, error=error)
+    response = _render(request, "detail", portal, launch_url=connection_url(request, assessment, portal), assessment=assessment,
+                       offering=offering, enrollments=enrollments, sittings=sittings, issues=issues, error=error)
+    response.status_code = status
+    return response

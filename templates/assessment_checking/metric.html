@@ -1,0 +1,4 @@
+{% if url %}<a href="{{ url }}" class="ac-metric ac-metric-{{ tone|default:'neutral' }}"{% if selected %} aria-current="page"{% endif %} aria-label="{{ label }} {{ value }}">{% else %}<div class="ac-metric ac-metric-{{ tone|default:'neutral' }}" role="group" aria-label="{{ label }} {{ value }}">{% endif %}
+  <span class="ac-metric-label"><span aria-hidden="true" class="ac-metric-icon">{{ icon|default:"○" }}</span> {{ label }}</span>
+  <strong>{{ value }}</strong>
+{% if url %}</a>{% else %}</div>{% endif %}

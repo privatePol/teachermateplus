@@ -26,7 +26,7 @@ from apps.academics.models import (
 from apps.admin_portal.submission_readiness import GradeSubmissionReadinessService
 from apps.attendance.models import AttendanceRecord, AttendanceSession
 from apps.core.services.features import FeatureSettingsService
-from apps.core.services.settings import SystemSettingService
+from apps.core.services.settings import SystemSettingService, lock_active_scope
 from apps.enrollment.models import Enrollment
 from apps.grading.models import (
     CourseTemplateAssignment,
@@ -96,6 +96,7 @@ class Command(BaseCommand):
             raise CommandError(f"Active tenant '{options['tenant']}' was not found.")
         if options["reset"]:
             with transaction.atomic():
+                lock_active_scope(write=True)
                 removed = self._reset(tenant)
             self.stdout.write(self.style.SUCCESS(f"Removed Submission Readiness email demo data: {removed}."))
             return
@@ -115,6 +116,7 @@ class Command(BaseCommand):
         if campus is None:
             raise CommandError("No matching active campus was found.")
         with transaction.atomic():
+            lock_active_scope(write=True)
             result = self._seed(
                 tenant=tenant,
                 campus=campus,

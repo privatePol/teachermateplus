@@ -2,18 +2,22 @@ from __future__ import annotations
 
 import csv
 import json
+from contextlib import nullcontext
 from functools import wraps
 
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core import signing
+from django.db import transaction
 from django.db.models import Q
 from django.core.paginator import Paginator
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
+
+from apps.enrollment.models import Enrollment
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django.views.decorators.cache import never_cache
@@ -1126,6 +1130,20 @@ def personalized_answer_sheet_overview_view(request, contribution_id, release_id
         contribution=contribution,
         release_id=release_id,
     )
+    from apps.assessment_checking import faculty_workflow, services as checking
+    scope = request.scope
+    for row in context["offering_rows"]:
+        offering = row["offering"]
+        if (offering.tenant_id, offering.campus_id) != (scope["tenant_id"], scope["campus_id"]):
+            continue
+        try:
+            checking.require_access(request.user, offering, portal="FACULTY")
+            faculty_workflow.require_active(offering)
+        except PermissionDenied:
+            continue
+        row["scan_students"] = list(checking.eligible_enrollments(offering).select_related("student").order_by(
+            "student__last_name", "student__student_no",
+        ))
     response = render(
         request,
         "departmental_exams/faculty/personalized_answer_sheet_overview.html",
@@ -1140,20 +1158,62 @@ def personalized_answer_sheet_overview_view(request, contribution_id, release_id
 @_faculty_error_page
 @portal_required("FACULTY")
 @require_POST
+@transaction.atomic
 def personalized_answer_sheet_prepare_view(
     request,
     contribution_id,
     release_id,
     offering_id,
 ):
-    contribution = _owner_contribution(request, contribution_id)
-    result = PersonalizedAnswerSheetService.prepare(
-        contribution=contribution,
-        release_id=release_id,
-        offering_id=offering_id,
-        actor=request.user,
-        request=request,
-    )
+    scan_print = request.POST.get("scan_print") == "yes"
+    preparation = nullcontext()
+    if scan_print:
+        from apps.assessment_checking.services import issuance_transaction
+
+        # Take the scope lock before Exam Builder's locks. The outer transaction
+        # retains it through preparation and issuance.
+        preparation = issuance_transaction()
+    try:
+        with preparation:
+            contribution = _owner_contribution(request, contribution_id)
+            result = PersonalizedAnswerSheetService.prepare(
+                contribution=contribution,
+                release_id=release_id,
+                offering_id=offering_id,
+                actor=request.user,
+                request=request,
+            )
+    except ValidationError as exc:
+        if not scan_print:
+            raise
+        raise PermissionDenied("Current released sheets or their roster are unavailable.") from exc
+    if scan_print:
+        from urllib.parse import urlencode
+        from apps.assessment_checking import faculty_workflow, services as checking
+        from apps.assessment_checking.views import _offering
+
+        offering = _offering(request, "FACULTY", offering_id)
+        context = PersonalizedAnswerSheetService.print_context(
+            contribution=contribution, release_id=release_id, offering_id=offering_id,
+            set_filter="all", actor=request.user, request=request, paper_size="letter",
+        )
+        eligible = {str(pk): pk for pk in checking.eligible_enrollments(offering).values_list("pk", flat=True)}
+        selected = request.POST.getlist("student") if request.POST.get("selection") == "selected" else []
+        if (not eligible or any(pk not in eligible for pk in selected)
+                or (not selected and request.POST.get("selection") == "selected")):
+            raise PermissionDenied("Select eligible students for this section.")
+        permitted = {row["enrollment_id"] for row in context["sheets"]}
+        enrollment_ids = [eligible[pk] for pk in (selected or eligible) if eligible[pk] in permitted]
+        if not enrollment_ids:
+            raise PermissionDenied("No authorized sheets are available.")
+        try:
+            assessment = faculty_workflow.generated_context(request.user, offering, release_id)
+            issues = faculty_workflow.issue_regular(request.user, assessment, enrollment_ids)
+        except (ValidationError, Enrollment.DoesNotExist) as exc:
+            raise PermissionDenied("Current released sheets or their roster are unavailable.") from exc
+        ticket = faculty_workflow.paper_ticket(request.user, assessment, issues, release_id=release_id)
+        return redirect(reverse("departmental_exams:personalized_answer_sheet_print",
+                                args=[contribution.pk, release_id, offering_id, "all"]) + "?" + urlencode({"issued": ticket}))
     if result["created_count"]:
         messages.success(
             request,
@@ -1188,6 +1248,16 @@ def personalized_answer_sheet_print_view(
         request=request,
         paper_size=request.GET.get("paper"),
     )
+    if "issued" in request.GET:
+        from apps.assessment_checking.faculty_workflow import issued_paper
+        from apps.assessment_checking.views import _offering, paper_response
+
+        offering = _offering(request, "FACULTY", offering_id)
+        issues = issued_paper(
+            request.user, offering, request.GET["issued"], release_id=release_id,
+            permitted_enrollments=[row["enrollment_id"] for row in context["sheets"]],
+        )
+        return paper_response(issues)
     response = render(
         request,
         "departmental_exams/faculty/personalized_answer_sheet_print.html",

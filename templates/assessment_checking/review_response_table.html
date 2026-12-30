@@ -1,8 +1,13 @@
-<div class="table-responsive"><table class="table table-sm align-middle">
-<thead><tr><th>Question</th><th>Recognition</th><th>Verified response</th></tr></thead>
-<tbody>{% for number, observation, answer, label in rows %}
-<tr><th scope="row">{{ number }}</th><td>{{ observation }}</td><td>
-{% if result.held %}{{ label }}{% else %}
-<select class="form-select form-select-sm w-auto" name="answer_{{ number }}" aria-label="Verified response for question {{ number }}">
-{% for value, text in choices %}<option value="{{ value }}"{% if answer == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
-</select>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+<ul class="ac-review-list mb-3">
+{% for number, observation, answer, label in rows %}
+  <li class="ac-review-row ac-response-row">
+    <div><strong>Question {{ number }}</strong><br><small>Recognized: {{ observation }}</small><small class="d-block {% if answer == '-' %}text-warning-emphasis{% endif %}">{{ label }}</small></div>
+    {% if result.held %}<span>{{ label }}</span>{% else %}
+    <div><label for="answer-{{ number }}" class="form-label small mb-1">Verified response<span class="visually-hidden"> for question {{ number }}</span></label>
+      <select class="form-select" id="answer-{{ number }}" name="answer_{{ number }}">
+      {% for value, text in choices %}<option value="{{ value }}"{% if answer == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select></div>
+    {% endif %}
+  </li>
+{% endfor %}
+</ul>
