@@ -62,6 +62,12 @@ def post_scores(request, assessment_id):
                 activity = next((a for a in targets if str(a.pk) == target), None)
                 if not activity:
                     raise ValidationError(posting.STALE)
+                try:
+                    posting.assert_open(assessment.offering, activity.template_period)
+                except ValidationError as exc:
+                    if request.method == "POST":
+                        raise
+                    context["posting_unavailable"] = " ".join(exc.messages)
                 rows = posting.rows_for(assessment, activity)
                 students = {row["result"].issue.student_id for row in rows}
                 verified = {row["result"].issue.student_id for row in rows

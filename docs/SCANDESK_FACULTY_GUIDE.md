@@ -17,7 +17,9 @@ View the posting receipt for new scores and the current eligible class total. **
 
 ## Class progress and review filters
 
-The ScanDesk page shows the current campus and academic term. Use the campus selector when more than one campus is authorized. Use the course and assessment filters to narrow the cards. In the assessment, **Synchronized** counts students with results received by TeacherMate+. Check the desktop for transfers still waiting.
+The ScanDesk page shows the current campus and academic term. Use the campus selector when more than one campus is authorized. TMP remembers **Course and section**, **Assessment type** and **Grading period** for your current campus and term. Choose **Reset Filters** to return to the default view. In the assessment, **Synchronized** counts students with results received by TeacherMate+. Check the desktop for transfers still waiting.
+
+For an eligible generated exam, **Answer key ready** means TMP already has the saved keys for the issued revision and sets. Scan the issued Set A and B sheets together. Checking can continue after normal material download expiry. If you need more paper or see a release or assignment message, contact the examination office. A closed Grade Book is reported separately on the posting page.
 
 In **Review results**, choose a status card to filter the class. **All results** brings the class view back. Use **Needs review** for unresolved marks and **Missing sheets** for students without a current synchronized result. Complete the separate faculty posting undertaking after verification. Use **Receipt and posted scores** to inspect the posting history.
 

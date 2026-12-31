@@ -1,3 +1,9 @@
+## Gate 5H-R.14 - Faculty filters and generated exam checking
+
+- Remember the validated class, assessment type and grading period in the current faculty session and campus/term scope. The same filters are shown on return and can be reset.
+- Resolve the released Exam Builder revision, scoped key release and saved set assignments for internal checking after ordinary download expiry. Keep print and confidential download authorization separate.
+- Explain when examination checking or Grade Book posting is unavailable using the existing release and grading controls.
+
 ## Gate 5H-R.8 - Complete the academic scope lock
 
 - Academic year and term catalogue writes now use the same transaction lock as active-scope settings and ScanDesk issuance. The Admin Portal takes it before selecting or validating records for a write.

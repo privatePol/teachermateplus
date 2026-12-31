@@ -16,7 +16,7 @@
 </form>
 {% endif %}
 {% if offerings %}
-<form method="get" class="ac-filter ac-surface mb-4{% if periods|length > 1 %} ac-filter-has-period{% endif %}" aria-label="Choose assessments">
+<form method="get" class="ac-filter ac-surface mb-4{% if periods %} ac-filter-has-period{% endif %}" aria-label="Choose assessments">
   <div><label for="offering" class="form-label">Course and section</label>
     <select id="offering" name="offering" class="form-select">
       <option value="">All my sections</option>
@@ -30,11 +30,14 @@
       <option value="activity"{% if kind == "activity" %} selected{% endif %}>Grade Book activities</option>
     </select>
   </div>
-  {% if periods|length > 1 %}
+  {% if periods %}
   <div><label for="assessment-period" class="form-label">Grading period</label><select class="form-select" id="assessment-period" name="period">
     <option value="">All periods</option>{% for period in periods %}<option value="{{ period }}"{% if selected_period == period %} selected{% endif %}>{{ period }}</option>{% endfor %}
   </select></div>{% endif %}
-  <button class="btn btn-outline-success">Show assessments</button>
+  <div class="ac-actions">
+    <button class="btn btn-outline-success">Show assessments</button>
+    <button class="btn btn-outline-secondary" name="reset_filters" value="1">Reset Filters</button>
+  </div>
 </form>
 {% endif %}
 {% for offering, cards in classes %}
@@ -46,7 +49,8 @@
       <div class="ac-actions mb-2"><span class="small text-body-secondary">{{ card.type }}</span>
         <span class="ac-badge ac-{{ card.badge }} ms-sm-auto">{{ card.status }}</span></div>
       <h3 class="h5">{{ card.title }}</h3>
-      <p class="ac-context">{{ card.period }} &middot; {{ card.questions }} questions &middot; {{ card.students }} student{{ card.students|pluralize }}</p>
+      <p class="ac-context">{{ card.period }}{% if card.questions %} &middot; {{ card.questions }} questions{% endif %} &middot; {{ card.students }} student{{ card.students|pluralize }}</p>
+      {% if card.explanation %}<p class="ac-context">{{ card.explanation }}</p>{% endif %}
       {% if card.received != None and card.students %}<div class="ac-card-progress"><progress class="ac-progress" value="{{ card.received }}" max="{{ card.students }}" aria-label="Answer sheets received"></progress><small>{{ card.received }} of {{ card.students }} received</small></div>{% endif %}
       <div class="mt-auto">
       {% if card.post_url %}

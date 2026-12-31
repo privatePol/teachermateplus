@@ -180,6 +180,10 @@ def _generated_sets(release, offering):
     if (not release.print_from <= now < release.print_until
             or not _campus_releases(offering.campus_id).filter(pk=release.id).exists()):
         raise ValidationError("An active questionnaire print window for this campus is required.")
+    return _released_sets(release, offering)
+
+
+def _released_sets(release, offering):
     _require_released_revision(release, offering)
     revision = release.generation_revision
     kind = revision.cycle_course.exam_classification
@@ -248,14 +252,20 @@ def register(actor, offering_id, *, portal, title, question_count=None, answers=
         sets = _generated_sets(release, offering)
         revision = release.generation_revision
         kind = revision.cycle_course.exam_classification
-        question_count = revision.final_item_count_snapshot
         if CheckingAssessment.objects.filter(offering=offering, generation_revision=revision).exists():
             raise ValidationError("This generated revision is already registered for the offering.")
+        question_count = revision.final_item_count_snapshot
     else:
         if type(question_count) is not int or not 1 <= question_count <= 75:
             raise ValidationError("Question count must be between 1 and 75.")
         kind = CheckingAssessment.Kind.STANDALONE
         answers = _answers(answers, question_count)
+    return _create_assessment(actor, offering, portal=portal, title=title, kind=kind, question_count=question_count,
+                              answers=answers, release=release, sets=sets if release else (), grade_activity=grade_activity)
+
+
+def _create_assessment(actor, offering, *, portal, title, kind, question_count, answers=None, release=None,
+                       sets=(), grade_activity=None):
     assessment = CheckingAssessment.objects.create(
         offering=offering, scope_snapshot=scope_snapshot(offering), title=title, kind=kind,
         question_count=question_count, generation_revision=release.generation_revision if release else None,

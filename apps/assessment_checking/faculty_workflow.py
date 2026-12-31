@@ -7,9 +7,10 @@ from django.utils import timezone
 
 from apps.academics.models import CourseOffering
 from apps.academics.services import AcademicGovernanceService
-from apps.departmental_exams.answer_key_release import FacultyAnswerKeyReleaseService
+from apps.core.services.settings import lock_active_scope
+from apps.departmental_exams.answer_key_release import AnswerKeyReleaseService
 from apps.departmental_exams.exam_units import resolve_examination_unit
-from apps.departmental_exams.models import AnswerKeyRelease, FacultyContribution
+from apps.departmental_exams.models import AnswerKeyRelease, CycleCourse, FacultyContribution
 from apps.departmental_exams.personalized_answer_sheets import PersonalizedAnswerSheetService
 
 from . import posting, services
@@ -17,8 +18,8 @@ from .models import AnswerSheetIssue, CheckingAssessment
 from .services import issue_regular
 
 
-def active_offerings(actor, tenant_id, campus_id):
-    year, term = AcademicGovernanceService.resolve_active_scope(tenant_id=tenant_id)
+def active_offerings(actor, tenant_id, campus_id, academic_scope):
+    year, term = academic_scope
     if not term:
         return []
     offerings = CourseOffering.objects.filter(
@@ -51,7 +52,7 @@ def contributions(actor, offering):
     ).select_related("cycle_course__cycle", "cycle_course__course")
 
 
-def exams(actor, offering, *, include_codes=False):
+def printable_exams(actor, offering):
     now = timezone.now()
     releases = services._campus_releases(offering.campus_id).filter(
         cycle_course__cycle__tenant_id=offering.tenant_id,
@@ -69,44 +70,68 @@ def exams(actor, offering, *, include_codes=False):
                     contribution=contribution, release=release, offering=offering,
                 )
                 services._require_new_generated_policy(release.generation_revision)
-                sets = services._generated_sets(release, offering)
+                services._generated_sets(release, offering)
             except (PermissionDenied, ValidationError, Http404):
                 continue
-            if include_codes:
-                yield contribution, release, [saved_set.set_code for saved_set in sets]
-            else:
-                yield contribution, release
+            yield contribution, release
 
 
-def require_generated_key_release(actor, assessment):
-    """Preserve the Builder's recipient, campus, revision and set authorization."""
-    if not assessment.generation_revision_id:
-        return
-    require_key_for_offering(actor, assessment.offering, assessment.generation_revision_id,
-                             list(assessment.keys.values_list("set_code", flat=True)))
+def exam_recipients(offering):
+    return CycleCourse.objects.filter(
+        course_id=offering.course_id, offering_snapshots__offering=offering,
+        offering_snapshots__campus_id=offering.campus_id, cycle__tenant_id=offering.tenant_id,
+        cycle__academic_year_id=offering.academic_year_id, cycle__term_id=offering.term_id,
+    ).select_related("cycle")
 
 
-def require_key_for_offering(actor, offering, revision_id, codes):
+def checking_sets(release, offering, *, existing=None):
+    """Authorize internal checking for the exact started releases, including ordinary expiry."""
     now = timezone.now()
-    for contribution in contributions(actor, offering):
-        release = AnswerKeyRelease.objects.filter(
-            scope_kind=AnswerKeyRelease.ScopeKind.SCOPED,
-            target_campus_id=offering.campus_id, recipient_course_id=contribution.cycle_course_id,
-            generation_revision_id=revision_id, status=AnswerKeyRelease.Status.ACTIVE,
-            active_marker=1, available_from__lte=now, available_until__gte=now,
-        ).first()
-        if release is None:
-            continue
-        if offering.pk not in PersonalizedAnswerSheetService._authorized_offering_ids(contribution=contribution):
-            continue
-        if not codes:
-            break
-        for code in codes:
-            FacultyAnswerKeyReleaseService._authorized_release(
-                contribution=contribution, release_id=release.pk, set_code=code, actor=actor, now=now,
-            )
-        return
-    raise PermissionDenied("The exam answer key is not available for checking in this section.")
+    revision = release.generation_revision
+    primary = revision.cycle_course
+    if not services._campus_releases(offering.campus_id).filter(pk=release.pk, print_from__lte=now).exists():
+        raise ValidationError("Ask the examination office to confirm the questionnaire release for this campus.")
+    recipient = exam_recipients(offering).filter(cycle_id=primary.cycle_id).first()
+    if (recipient is None or not primary.cycle.is_active
+            or primary.inclusion_status != CycleCourse.InclusionStatus.INCLUDED
+            or recipient.inclusion_status != CycleCourse.InclusionStatus.INCLUDED
+            or resolve_examination_unit(recipient).primary.pk != primary.pk):
+        raise ValidationError("Ask the examination office to confirm this section’s examination assignment.")
+    if recipient.exam_classification == CycleCourse.ExamClassification.UNCLASSIFIED_LEGACY:
+        raise ValidationError("Ask the examination office to confirm the examination classification.")
+    sets = services._released_sets(release, offering)
+    if existing is None:
+        services._require_new_generated_policy(revision)
+    elif (existing.scope_snapshot != services.scope_snapshot(offering)
+            or existing.question_count != revision.final_item_count_snapshot
+            or set(existing.keys.values_list("generated_set_id", flat=True)) != {row.pk for row in sets}):
+        raise ValidationError("Ask the examination office to verify the saved set and answer-key binding.")
+    if not AnswerKeyRelease.objects.filter(
+        scope_kind=AnswerKeyRelease.ScopeKind.SCOPED, target_campus_id=offering.campus_id,
+        recipient_course=recipient, cycle_course=primary, generation_revision=revision,
+        status=AnswerKeyRelease.Status.ACTIVE, active_marker=1, available_from__lte=now,
+    ).exists() or not AnswerKeyReleaseService.revision_is_eligible(revision):
+        raise ValidationError("Ask the examination office to verify the answer-key release for this campus and revision.")
+    return sets
+
+
+@transaction.atomic
+def open_generated(actor, offering, release_id):
+    lock_active_scope()
+    release = services._lock_release(release_id, offering.tenant_id)
+    offering = services.locked_offering(actor, offering.pk, "FACULTY")
+    require_active(offering)
+    revision = release.generation_revision
+    assessment = CheckingAssessment.objects.filter(offering=offering, generation_revision=revision).first()
+    sets = checking_sets(release, offering, existing=assessment)
+    if assessment:
+        return assessment
+    cycle = revision.cycle_course.cycle
+    return services._create_assessment(
+        actor, offering, portal="FACULTY", release=release, sets=sets,
+        title=services._required_label(f"{offering.course.code} {cycle.get_exam_period_display()}", 160),
+        kind=revision.cycle_course.exam_classification, question_count=revision.final_item_count_snapshot,
+    )
 
 
 @transaction.atomic

@@ -4,9 +4,11 @@ from django.db import transaction
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from apps.academics.models import CourseOffering
+from apps.academics.services import AcademicGovernanceService
 from apps.core.services.features import FeatureSettingsService
 from apps.departmental_exams.models import QuestionnairePrintRelease
 from apps.enrollment.models import Enrollment
@@ -69,15 +71,38 @@ def _render(request, template, portal, **context):
     })
 
 
+def _guided_index(request, tenant, campus):
+    from .faculty_dashboard import landing
+
+    year, term = AcademicGovernanceService.resolve_active_scope(tenant_id=tenant)
+    key = f"{request.user.pk}:{tenant}:{campus}:{year.pk if year else ''}:{term.pk if term else ''}"
+    preferences = request.session.get("scandesk_filters", {})
+    if request.GET.get("reset_filters") == "1":
+        if key in preferences:
+            del preferences[key]
+            request.session["scandesk_filters"] = preferences
+        return redirect(_route("FACULTY", "index"))
+    saved = preferences.get(key, {}) if term else {}
+    filters = {name: request.GET.get(name, saved.get(name)) for name in ("offering", "kind", "period")}
+    context = landing(
+        request.user, tenant, campus, filters["offering"], filters["kind"], request.scope["campus_ids"],
+        filters["period"], (year, term),
+    )
+    selected = context["selected_offering"]
+    valid = dict(offering=str(selected.pk) if selected else "", kind=context["kind"], period=context["selected_period"])
+    if term and (saved or any(name in request.GET for name in filters)) and valid != saved:
+        preferences.pop(key, None)
+        preferences[key] = valid
+        request.session["scandesk_filters"] = dict(list(preferences.items())[-12:])
+    return _render(request, "guided", "FACULTY", **context)
+
+
+@never_cache
 @require_http_methods(["GET", "POST"])
 def index(request, portal):
     tenant, campus = _portal(request, portal)
     if portal == "FACULTY" and request.method == "GET" and not request.GET.get("advanced"):
-        from .faculty_dashboard import landing
-        return _render(request, "guided", portal, **landing(
-            request.user, tenant, campus, request.GET.get("offering"), request.GET.get("kind"),
-            request.scope["campus_ids"], request.GET.get("period"),
-        ))
+        return _guided_index(request, tenant, campus)
     offerings = []
     for offering in CourseOffering.objects.filter(tenant_id=tenant, campus_id=campus, is_active=True, status="OPEN"
                                                  ).select_related("course", "section"):
@@ -131,12 +156,13 @@ def examination_view(request, offering_id):
     from . import faculty_workflow
     offering = _offering(request, "FACULTY", offering_id)
     faculty_workflow.require_active(offering)
-    choice = request.POST.get("examination", "")
-    for contribution, release in faculty_workflow.exams(request.user, offering):
-        if choice == f"{contribution.pk}:{release.pk}":
-            assessment = faculty_workflow.generated_context(request.user, offering, release.pk)
-            return redirect(_route("FACULTY", "detail", assessment_id=assessment.pk))
-    raise PermissionDenied("This exam is unavailable for this section.")
+    choice = forms.IntegerField(min_value=1, max_value=2**63 - 1)
+    try:
+        release_id = choice.clean(request.POST.get("examination"))
+        assessment = faculty_workflow.open_generated(request.user, offering, release_id)
+    except ValidationError as exc:
+        raise PermissionDenied("This exam is unavailable for this section. Refresh TMP ScanDesk.") from exc
+    return redirect(_route("FACULTY", "detail", assessment_id=assessment.pk))
 
 
 @require_http_methods(["GET", "POST"])
@@ -239,7 +265,7 @@ def detail(request, portal, assessment_id):
         ).exists()
         print_url = ""
         if assessment.generation_revision_id:
-            for contribution, release in faculty_workflow.exams(request.user, offering):
+            for contribution, release in faculty_workflow.printable_exams(request.user, offering):
                 if release.generation_revision_id == assessment.generation_revision_id:
                     print_url = reverse("departmental_exams:personalized_answer_sheet_overview", args=[contribution.pk, release.pk])
                     break

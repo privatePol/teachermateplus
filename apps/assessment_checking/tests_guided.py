@@ -183,15 +183,55 @@ class GuidedFacultyTests(PostingFixture, Stage4TestCase):
 
     def test_rollover_removes_previous_activity_from_normal_selection(self):
         from apps.academics.models import Term
+        index_url = reverse("assessment_checking_faculty:index")
+        filtered = self.client.get(index_url, {
+            "offering": self.offering.pk, "kind": "activity", "period": self.period.name,
+        }, secure=True)
+        self.assertEqual(filtered.context["selected_period"], self.period.name)
         term = Term.objects.create(tenant=self.tenant, academic_year=self.offering.academic_year,
                                    code="SUMMER", name="Summer", term_type="SUMMER")
         AcademicGovernanceService.set_active_scope(
             tenant_id=self.tenant.pk, academic_year=self.offering.academic_year, term=term,
         )
-        index = self.client.get(reverse("assessment_checking_faculty:index"), secure=True)
+        index = self.client.get(index_url, secure=True)
         self.assertContains(index, "No eligible classes")
+        self.assertEqual((index.context["kind"], index.context["selected_period"]), ("", ""))
         url = reverse("assessment_checking_faculty:activity", args=[self.offering.pk, self.activity.pk])
         self.assertEqual(self.client.post(url, {"answers": "ABCD"}, secure=True).status_code, 403)
+
+    def test_filter_preferences_isolate_user_campus_and_tenant(self):
+        from apps.academics.models import AcademicYear, Term
+        from apps.rbac.models import Permission, UserPermission
+        from apps.tenants.models import Campus
+
+        foreign_campus = Campus.objects.create(tenant=self.other_tenant, name="Other tenant", code="OTHER")
+        year = AcademicYear.objects.create(tenant=self.other_tenant, code="AY", name="AY",
+                                           start_date=self.year.start_date, end_date=self.year.end_date)
+        term = Term.objects.create(tenant=self.other_tenant, academic_year=year, code="T1", name="Term 1")
+        AcademicGovernanceService.set_active_scope(tenant_id=self.other_tenant.pk, academic_year=year, term=term)
+        SystemSettingService.set("FEATURE_ASSESSMENT_CHECKING_ENABLED", True,
+                                 tenant_id=self.other_tenant.pk, value_type="BOOL")
+        permission = Permission.objects.get(code=services.FACULTY_PERMISSION)
+        for campus in (self.campus, self.other_campus, foreign_campus):
+            UserPermission.objects.create(user=self.admin, permission=permission,
+                                          tenant=campus.tenant, campus=campus, grant_type="ALLOW")
+        self.client.force_login(self.admin)
+        index = reverse("assessment_checking_faculty:index")
+
+        def visit(campus, **filters):
+            response = self.client.get(index, dict(scope_tenant_id=campus.tenant_id, scope_campus_id=campus.pk,
+                                                  **filters), secure=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.context["current_campus"], campus)
+            return response.context["kind"]
+
+        self.assertEqual(visit(self.campus, kind="exam"), "exam")
+        self.assertEqual(visit(self.other_campus), "")
+        self.assertEqual(visit(self.other_campus, kind="activity"), "activity")
+        self.assertEqual(visit(foreign_campus), "")
+        self.assertEqual(visit(self.campus), "exam")
+        self.client.force_login(self.faculty)
+        self.assertEqual(visit(self.campus), "")
 
     def test_workspace_and_posting_views_preserve_undertaking(self):
         from .faculty_workflow import formative_context, issue_regular

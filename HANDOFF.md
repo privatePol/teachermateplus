@@ -1,3 +1,11 @@
+## Gate 5H-R.14 - Faculty filters and generated exam checking
+
+- The faculty landing page restores course/section, type and grading period within the signed-in session and current tenant, campus, year and term. Explicit filters are validated against the current listings. Reset clears the current scope’s preferences.
+- Internal checking requires an authorized offering, an active cycle with an included recipient, confirmed classification, the exact current final revision, valid saved sets and started, active campus questionnaire and scoped key releases. Ordinary expiry and contribution closure do not block checking. The original printing and confidential download windows still apply. Grade Book keeps its posting checks and shows a warning when blocked.
+- Changed Assessment Checking workflow, dashboard, intake scope, registration, posting views, faculty templates and focused tests. No migration, desktop, OMR or printing change. ScanDesk 0.5.7 DLL and retained Letter PDF match the recorded hashes.
+- Disposable MariaDB passed 19 targeted issuance, concurrency and workflow tests, then six final workflow tests. There were no final failures or skips. One earlier test used a stale fixture instance and passed after a reload. Django, migration consistency/plan and whitespace checks passed. Authenticated response screenshots at 390 and 1440 px and exact change inventory are in C:/Users/Lenovo/Downloads/Gate-5H-R.14-evidence.
+- Next, independently review the two enhancements, including live staging navigation and existing issued mixed-set sheets under an expired download window. Physical scanning and operational changes require separate authorization.
+
 ## Gate 5H-R.8 - Complete academic scope locking
 
 - Extended the existing R.6 lock to the Admin Portal year and term create and update paths, scoped inactive deletion, Django catalogue administration and the two supported demo seed and cleanup commands. Active-scope selection now takes its write lock before validating catalogue inputs on POST.

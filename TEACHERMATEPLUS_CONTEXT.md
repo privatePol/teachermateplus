@@ -1,3 +1,7 @@
+## Gate 5H-R.14 - ScanDesk selection and release windows
+
+TMP ScanDesk saves only validated landing filters in the session, scoped to faculty, tenant, campus, academic year and term. A generated exam uses the offering's authoritative Exam Builder recipient, its current primary revision and a started, active campus questionnaire and recipient/campus key release. Internal checking permits ordinary end-of-window expiry. Personalized printing and confidential key access still use their original release windows. The existing Grade Book governance checks govern posting.
+
 ## Gate 5H-R.8 - Academic scope catalogue writers
 
 The active academic scope combines the tenant settings and per-key global fallback with the matching active AcademicYear and Term catalogue rows. The year is resolved within the tenant by code or name and start date ordering. The term is resolved within that year and tenant by code or name and sequence ordering.

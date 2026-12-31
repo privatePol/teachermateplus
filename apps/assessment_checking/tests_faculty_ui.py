@@ -5,16 +5,22 @@ from tempfile import TemporaryDirectory
 from pathlib import Path
 from uuid import uuid4
 
+from django.core.exceptions import ValidationError
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.academics.models import FacultyAssignment
 from apps.academics.services import AcademicGovernanceService
-from apps.departmental_exams.models import AnswerKeyRelease, FacultyContribution
+from apps.core.services.settings import SystemSettingService
+from apps.departmental_exams.exam_units import ExamCourseEquivalencyService
+from apps.departmental_exams.models import (
+    AnswerKeyRelease, CycleCourse, FacultyContribution, QuestionnairePrintRelease, _classification_service_scope,
+)
 from apps.departmental_exams.stage4_test_support import Stage4TestCase
+from apps.departmental_exams.tests_answer_key_release import AnswerKeyReleaseFixture
 from apps.departmental_exams.tests_stage6_generation import Stage6BGenerationFixtureMixin
-from apps.grading.models import GradeActivity, GradingTemplate, GradingTemplateComponent, GradingTemplatePeriod
+from apps.grading.models import GradeActivity, GradingPeriodLock, GradingTemplate, GradingTemplateComponent, GradingTemplatePeriod
 from apps.rbac.models import Permission, UserPermission
 
 from . import review, services, tests as checking_fixtures, tests_scan_results as result_fixtures
@@ -42,6 +48,59 @@ class FacultyPortalJourneyTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
             Path(evidence, filename + ".html").write_bytes(response.content)
         return response
 
+    def test_expired_generated_exam_registration_and_revoked_questionnaire(self):
+        parent, offering, revision, release, _ = self._section_exam("DEPARTMENTAL", legacy_release=True)
+        faculty = FacultyContribution.objects.get(cycle_course=parent, source_campus=self.campus).faculty_user
+        permission = Permission.objects.get(code=services.FACULTY_PERMISSION)
+        grant = UserPermission.objects.create(user=faculty, permission=permission, tenant=self.tenant,
+                                              campus=self.campus, grant_type="ALLOW")
+        self.client.force_login(faculty)
+        landing = reverse("assessment_checking_faculty:index")
+        entry = reverse("assessment_checking_faculty:examination", args=[offering.pk])
+        selector = {"examination": release.pk}
+        parent.cycle.status = "CLOSED"
+        parent.cycle.save(update_fields=["status"])
+        now = timezone.now()
+        type(release).objects.filter(pk=release.pk).update(
+            print_from=now-timezone.timedelta(hours=2), print_until=now-timezone.timedelta(hours=1),
+        )
+        self.assertEqual(self.client.post(entry, selector, secure=True).status_code, 403)
+        self.page("r14-07-key-unavailable", self.client.get(landing, secure=True))
+        AnswerKeyRelease.objects.create(
+            cycle_course=parent, recipient_course=parent, generation_revision=revision, target_campus=self.campus,
+            available_from=now-timezone.timedelta(hours=2), available_until=now-timezone.timedelta(hours=1),
+            released_by=self.admin, attestation_version="Expired UI fixture",
+        )
+        with _classification_service_scope():
+            CycleCourse.objects.filter(pk=parent.pk).update(exam_classification="UNCLASSIFIED_LEGACY")
+        self.page("r14-08-classification-unconfirmed", self.client.get(landing, secure=True))
+        self.assertContains(self.client.get(landing, secure=True), "confirm the examination classification")
+        self.assertEqual(self.client.post(entry, selector, secure=True).status_code, 403)
+        with _classification_service_scope():
+            CycleCourse.objects.filter(pk=parent.pk).update(exam_classification="DEPARTMENTAL")
+        self.assertContains(self.client.get(landing, secure=True), "Start checking")
+        response = self.client.post(entry, selector, secure=True)
+        self.assertEqual(response.status_code, 302)
+        assessment = CheckingAssessment.objects.get(offering=offering, generation_revision=revision)
+        self.assertEqual(set(assessment.keys.values_list("set_code", flat=True)), {"A", "B"})
+        for key in assessment.keys.all():
+            self.assertEqual(key.answers, list(key.generated_set.items.order_by("position")
+                                               .values_list("correct_answer_snapshot", flat=True)))
+        self.assertContains(self.client.get(response.url, secure=True), "Answer key ready")
+        release.refresh_from_db()
+        with self.assertRaisesMessage(ValidationError, "active questionnaire print window"):
+            services._generated_sets(release, offering)
+        grant.grant_type = "DENY"
+        grant.save(update_fields=["grant_type"])
+        self.assertEqual(self.client.post(entry, selector, secure=True).status_code, 403)
+        grant.grant_type = "ALLOW"
+        grant.save(update_fields=["grant_type"])
+        type(release).objects.filter(pk=release.pk).update(
+            status="REVOKED", active_marker=None, revoked_at=now, revoked_by=self.admin,
+        )
+        self.assertEqual(self.client.post(entry, selector, secure=True).status_code, 403)
+        self.assertContains(self.client.get(response.url, secure=True), "Checking unavailable")
+
     def test_generated_exam_through_partial_posting(self):
         parent, offering, revision, release, _ = self._section_exam("STANDARDIZED")
         contribution = FacultyContribution.objects.get(cycle_course=parent, source_campus=self.campus)
@@ -53,7 +112,7 @@ class FacultyPortalJourneyTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
         AcademicGovernanceService.set_active_scope(
             tenant_id=self.tenant.pk, academic_year=offering.academic_year, term=offering.term,
         )
-        AnswerKeyRelease.objects.create(
+        key_release = AnswerKeyRelease.objects.create(
             cycle_course=parent, recipient_course=parent, generation_revision=revision, target_campus=self.campus,
             available_from=now-timezone.timedelta(minutes=1), available_until=now+timezone.timedelta(hours=1),
             released_by=self.admin, attestation_version="UI fixture",
@@ -92,17 +151,46 @@ class FacultyPortalJourneyTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
         self.assertContains(page, "32 students")
         filtered = self.client.get(landing, {"offering": other.pk, "kind": "activity"}, secure=True)
         self.assertNotContains(filtered, "Start checking")
+        activity_filters = {"offering": other.pk, "kind": "activity", "period": "Midterm"}
+        self.assertContains(self.client.get(landing, activity_filters, secure=True), 'id="assessment-period"')
         self.page("02-prepare-key", self.client.get(reverse("assessment_checking_faculty:activity",
                   args=[other.pk, quiz.pk]), secure=True))
+        self.assertEqual(self.client.get(landing, secure=True).context["selected_offering"], other)
+        self.assertEqual(self.client.get(landing, secure=True).context["selected_period"], "Midterm")
 
-        started = self.client.post(reverse("assessment_checking_faculty:examination", args=[offering.pk]),
-                                   {"examination": f"{contribution.pk}:{release.pk}"}, secure=True)
+        filters = {"offering": str(offering.pk), "kind": "exam", "period": "Midterm"}
+        self.page("r14-01-filters", self.client.get(landing, filters, secure=True))
+        entry = reverse("assessment_checking_faculty:examination", args=[offering.pk])
+        started = self.client.post(entry, {"examination": release.pk}, secure=True)
         self.assertEqual(started.status_code, 302)
         assessment = CheckingAssessment.objects.get(generation_revision=revision, offering=offering)
         printed = self.client.post(reverse("departmental_exams:personalized_answer_sheet_prepare",
             args=[contribution.pk, release.pk, offering.pk]), {"scan_print": "yes"}, secure=True)
         self.assertEqual(printed.status_code, 302)
         self.assertEqual(self.client.get(printed.url, secure=True)["Content-Type"], "application/pdf")
+        self.assertEqual(self.client.get(started.url, secure=True).status_code, 200)
+        restored = self.page("r14-02-restored", self.client.get(landing, secure=True))
+        self.assertEqual(restored.context["selected_offering"], offering)
+        self.assertEqual(restored.context["kind"], "exam")
+        self.assertEqual(restored.context["selected_period"], "Midterm")
+
+        # Close contribution and expire both material windows after authorized print.
+        parent.cycle.status = "CLOSED"
+        parent.cycle.save(update_fields=["status"])
+        expired = now - timezone.timedelta(seconds=1)
+        type(release).objects.filter(pk=release.pk).update(
+            print_from=expired - timezone.timedelta(hours=1), print_until=expired,
+        )
+        AnswerKeyRelease.objects.filter(pk=key_release.pk).update(available_until=expired)
+        key_url = reverse("departmental_exams:faculty_answer_key", args=[contribution.pk, key_release.pk,
+                          assessment.keys.order_by("pk").first().set_code])
+        self.assertIn(self.client.get(key_url, secure=True).status_code, (403, 404))
+        self.assertIn(self.client.get(printed.url, secure=True).status_code, (403, 404))
+        self.page("r14-03-expired-eligible", self.client.get(landing, secure=True))
+        after_expiry = self.page("r14-04-key-ready", self.client.get(started.url, secure=True))
+        self.assertContains(after_expiry, "Answer key ready")
+        self.assertNotContains(after_expiry, "Personalized Answer Sheets")
+        self.assertEqual(self.client.post(entry, {"examination": release.pk}, secure=True).url, started.url)
 
         device = ScanDevice.objects.create(assessment=assessment, operator=faculty, portal="FACULTY",
             label="Synthetic classroom workstation", credential_digest=_digest("s"*43),
@@ -111,6 +199,7 @@ class FacultyPortalJourneyTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
         self.bearer = f"Bearer {device.pk}." + "s"*43
         sitting = assessment.sittings.get()
         issues = list(sitting.issues.select_related("answer_key").order_by("pk"))
+        self.assertEqual(len({issue.answer_key.set_code for issue in issues}), 2)
         captures = []
         for issue in issues:
             answers = issue.answer_key.answers
@@ -139,7 +228,7 @@ class FacultyPortalJourneyTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
         scan = self.page("03-scan-progress", self.client.get(started.url, secure=True))
         self.assertEqual(scan.context["progress"], dict(students=32, synchronized=20, missing=12, needs_review=3, percent=62.5))
         self.assertContains(scan, "Connection authorized")
-        self.assertContains(scan, "Personalized Answer Sheets")
+        self.assertNotContains(scan, "Personalized Answer Sheets")
         self.page("10-advanced", self.client.get(started.url, {"advanced": 1}, secure=True))
         workspace = reverse("assessment_checking_faculty:review_workspace", args=[assessment.pk])
         results = self.page("04-class-results", self.client.get(workspace, secure=True))
@@ -174,7 +263,19 @@ class FacultyPortalJourneyTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
         self.page("06-bulk-verified", bulk)
 
         path = reverse("assessment_checking_faculty:post_scores", args=[assessment.pk])
+        lock = GradingPeriodLock.objects.create(
+            tenant=self.tenant, campus=self.campus, academic_year=offering.academic_year,
+            term=offering.term, period_code=period.code, is_locked=True,
+        )
+        locked = self.page("r14-05-grade-book-locked", self.client.get(path, {"activity": activity.pk}, secure=True))
+        self.assertContains(locked, "Posting unavailable")
+        self.assertNotContains(locked, "Continue to posting")
+        lock.delete()
         target = self.page("07-post-selection", self.client.get(path, {"activity": activity.pk}, secure=True))
+        clean = [row for row in target.context["rows"] if not row["reason"]]
+        self.assertEqual({row["result"].issue.answer_key.set_code for row in clean},
+                         {issue.answer_key.set_code for issue in issues})
+        self.assertEqual({row["score"] for row in clean}, {assessment.question_count})
         confirmation = self.page("08-post-confirmation", self.client.post(path, {"activity": activity.pk,
             "snapshot": target.context["snapshot"], "selected": latest}, secure=True))
         self.assertEqual(confirmation.context["selected_students"], 17)
@@ -217,3 +318,69 @@ class FacultyPortalJourneyTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
         self.assertEqual(receipt.context["remaining"], 0)
         self.assertEqual(PostingReceipt.objects.filter(assessment=assessment).count(), 32)
         self.assertContains(self.client.get(landing, secure=True), "Open Grade Book")
+        self.assertEqual(self.client.get(landing, secure=True).context["selected_period"], "Midterm")
+        invalid = self.client.get(landing, {"offering": "999999", "kind": "invalid", "period": "Obsolete"}, secure=True)
+        self.assertIsNone(invalid.context["selected_offering"])
+        self.assertEqual((invalid.context["kind"], invalid.context["selected_period"]), ("", ""))
+        self.client.get(landing, filters, secure=True)
+        self.assertEqual(self.client.get(landing, {"reset_filters": 1}, secure=True).url, landing)
+        reset = self.page("r14-06-reset", self.client.get(landing, secure=True))
+        self.assertIsNone(reset.context["selected_offering"])
+        self.assertEqual(reset.context["selected_period"], "")
+        self.assertEqual(reset.context["kind"], "")
+        AnswerKeyRelease.objects.filter(pk=key_release.pk).update(
+            status="REVOKED", active_marker=None, revoked_at=now, revoked_by=self.admin,
+        )
+        # Use a direct request to prove the release guard still runs after revocation.
+        self.assertEqual(self.client.post(entry, {"examination": release.pk}, secure=True).status_code, 403)
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
+class EquivalentCheckingTests(AnswerKeyReleaseFixture):
+    def test_exact_equivalent_recipient_and_campus(self):
+        cycle = self.make_cycle(scope_suffix="checking-equivalent", status="OPEN")
+        cycle.processing_mode = "AUTOMATIC_GENERATION"
+        cycle.save(update_fields=["processing_mode"])
+        primary = self.make_course(cycle=cycle, department=None, code="CHECK-PRIMARY")
+        recipient = self.make_course(cycle=cycle, department=None, code="CHECK-RECIPIENT")
+        now = timezone.now()
+        with _classification_service_scope():
+            CycleCourse.objects.filter(pk__in=[primary.pk, recipient.pk]).update(exam_classification="DEPARTMENTAL")
+        for member in (primary, recipient):
+            self.make_configuration(member, deadline=now+timezone.timedelta(days=1))
+            FacultyAssignment.objects.create(
+                tenant=self.tenant, campus=self.campus, offering=member.offering_snapshots.get().offering,
+                faculty_user=self.faculty, response_status="ACCEPTED", accepted_at=now,
+            )
+        ExamCourseEquivalencyService.create_group(
+            cycle_id=cycle.pk, primary_cycle_course_id=primary.pk, member_ids=[primary.pk, recipient.pk],
+            name="Checking equivalency", actor=self.admin,
+        )
+        revision = self._make_revision(1, cycle_course=primary, item_count=50)
+        window = dict(available_from=now-timezone.timedelta(hours=2), available_until=now-timezone.timedelta(hours=1))
+        release = QuestionnairePrintRelease.objects.create(
+            scope_kind="SCOPED", target_campus=self.campus, scope_key=self.campus.pk,
+            cycle_course=primary, generation_revision=revision,
+            print_from=window["available_from"], print_until=window["available_until"], released_by=self.admin,
+        )
+        AnswerKeyRelease.objects.create(
+            cycle_course=primary, recipient_course=recipient, generation_revision=revision, target_campus=self.campus,
+            released_by=self.admin, attestation_version="Equivalent checking fixture", **window,
+        )
+        SystemSettingService.set("FEATURE_ASSESSMENT_CHECKING_ENABLED", True, tenant_id=self.tenant.pk, value_type="BOOL")
+        AcademicGovernanceService.set_active_scope(tenant_id=self.tenant.pk, academic_year=cycle.academic_year, term=cycle.term)
+        UserPermission.objects.create(
+            user=self.faculty, permission=Permission.objects.get(code=services.FACULTY_PERMISSION),
+            tenant=self.tenant, campus=self.campus, grant_type="ALLOW",
+        )
+        self.client.force_login(self.faculty)
+        entry = "assessment_checking_faculty:examination"
+        primary_offering = primary.offering_snapshots.get().offering
+        recipient_offering = recipient.offering_snapshots.get().offering
+        selection = {"examination": release.pk}
+        self.assertEqual(self.client.post(reverse(entry, args=[primary_offering.pk]), selection, secure=True).status_code, 403)
+        opened = self.client.post(reverse(entry, args=[recipient_offering.pk]), selection, secure=True)
+        self.assertEqual(opened.status_code, 302)
+        assessment = CheckingAssessment.objects.get(offering=recipient_offering, generation_revision=revision)
+        self.assertEqual(assessment.keys.get(set_code="A").answers, list(("ABCD" * 13)[:50]))
+        self.assertEqual(assessment.keys.get(set_code="B").answers, list(("DCBA" * 13)[:50]))

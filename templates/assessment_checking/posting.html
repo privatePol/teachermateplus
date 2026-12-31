@@ -46,6 +46,7 @@
 <p class="alert alert-info">No Grade Book activity matches this period and the maximum of {{ assessment.question_count }} points.</p>
 {% endif %}
 {% if activity %}
+{% if posting_unavailable %}<p class="alert alert-warning" role="status"><strong>Posting unavailable.</strong> {{ posting_unavailable }}</p>{% endif %}
 <section class="ac-surface mb-3" aria-labelledby="posting-activity">
   <h2 id="posting-activity" class="h5">{{ activity.title }} <span class="ac-badge ac-muted">Activity #{{ activity.pk }}</span></h2>
   <dl class="ac-metrics mb-0">
@@ -57,6 +58,7 @@
 </section>
 <div class="ac-status-grid mb-3">
   {% if confirmation %}{% include "assessment_checking/metric.html" with label="Selected students" value=selected_students icon="✓" tone="green" %}
+  {% elif posting_unavailable %}{% include "assessment_checking/metric.html" with label="Posting unavailable" value="—" icon="!" tone="amber" %}
   {% else %}{% include "assessment_checking/metric.html" with label="Ready to post" value=selected_students icon="✓" tone="green" %}{% endif %}
   {% include "assessment_checking/metric.html" with label="Excluded" value=excluded_students icon="–" %}
   {% include "assessment_checking/metric.html" with label="Existing-score conflicts" value=conflicts icon="!" tone="amber" %}
@@ -80,7 +82,7 @@
   <details class="ac-panel mb-3"><summary>Scan traceability and verification</summary>{% include "assessment_checking/scan_trace.html" %}</details>
 {% else %}
   <input type="hidden" name="snapshot" value="{{ snapshot }}"><input type="hidden" name="activity" value="{{ activity.pk }}">
-  {% if selected_students %}<div class="ac-toolbar ac-bulk-bar mb-3">
+  {% if selected_students and not posting_unavailable %}<div class="ac-toolbar ac-bulk-bar mb-3">
     <strong data-post-count aria-live="polite">{{ selected_students }} selected</strong>
     <button class="btn btn-success ac-primary" data-continue-post>Continue to posting</button></div>{% endif %}
 {% endif %}
@@ -94,6 +96,7 @@
       <td class="ac-numeric">{% if row.score != None %}<span class="ac-score">{{ row.score }} / {{ assessment.question_count }}</span>{% else %}—{% endif %}{% if row.unresolved %}<small class="d-block">{{ row.unresolved }} unresolved</small>{% endif %}</td>
       <td>{% if row.reason %}<span class="ac-badge {% if row.conflict %}ac-danger{% else %}ac-warn{% endif %}">{% if row.conflict %}Conflict{% else %}Excluded{% endif %}</span><small class="d-block">{{ row.reason }}</small>
       {% elif confirmation %}<span class="ac-badge ac-good">Ready to post</span>
+      {% elif posting_unavailable %}<span class="ac-badge ac-warn">Posting unavailable</span>
       {% else %}<label class="ac-check"><input type="checkbox" name="selected" value="{{ row.id }}" checked><span>Ready to post<span class="visually-hidden"> for {{ row.result.issue.student }}</span></span></label>{% endif %}</td></tr>
     {% empty %}<tr><td colspan="3">No current results.</td></tr>{% endfor %}</tbody>
   </table>

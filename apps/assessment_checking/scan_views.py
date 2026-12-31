@@ -62,12 +62,13 @@ def _require_scope(operator, assessment, portal):
         if release is None:
             raise PermissionDenied
         try:
-            services._require_released_revision(release, offering)
+            if portal == "FACULTY":
+                from .faculty_workflow import checking_sets
+                checking_sets(release, offering, existing=assessment)
+            else:
+                services._require_released_revision(release, offering)
         except ValidationError as exc:
             raise PermissionDenied from exc
-        if portal == "FACULTY":
-            from .faculty_workflow import require_generated_key_release
-            require_generated_key_release(operator, assessment)
 
 
 @never_cache
