@@ -1,3 +1,8 @@
+## 2026-12-31 - Django security maintenance
+
+- Pin the shared local and production dependency to Django 5.2.20 LTS. The patch includes the HTTP header parser fix for CVE-2026-84429 and later 5.2 security updates.
+- The dependency change has no TMP or Django migration. Update or roll back the verified Django wheel independently of other packages. See [the release runbook](docs/DJANGO_5_2_20_RELEASE_RUNBOOK.md).
+
 ## 2026-12-17 - Faculty assignment analytics and deactivation review
 
 - Count faculty assignments once in the configured academic year and term, with offering-based campus and department attribution and links to matching details.

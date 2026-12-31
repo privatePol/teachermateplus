@@ -1,3 +1,8 @@
+## Django 5.2.20 security maintenance (2026-12-31)
+
+- The common Django pin lives in requirements/base.txt, which both local and production requirements include. The 5.2.20 patch includes the 5.2.18 HTTP content negotiation and header parser correction for CVE-2026-84429.
+- Compare the host's exact package inventory before and after the offline wheel replacement. No bundled Django migration or static file changed between 5.2.14 or 5.2.15 and 5.2.20. Use the [release runbook](docs/DJANGO_5_2_20_RELEASE_RUNBOOK.md) for staging, training, production and rollback.
+
 ## Faculty assignment analytics and advisory scope (2026-12-17)
 
 - Assignment analytics uses the selected campus and the tenant's configured year and term. Counts include primary and secondary loads and exclude archived offerings. Faculty snapshot links carry the exact authorized academic pair, campus and teaching department, which the destination verifies.
