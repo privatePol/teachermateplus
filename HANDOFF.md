@@ -1,3 +1,16 @@
+## 2027-01-01 - SEC-02I.1 commit gate
+
+- Fast-forwarded the isolated `codex/sec-02i-main` branch to approved security commit `7a3c166d361fe632c2e529f6fdec716006936b5d` and preserved the SEC-02I evidence below. This gate commits the handoff separately.
+- The approved dependency tree matches SEC-02I validation. The 17 focused tests and migration checks recorded below carry forward. The pin requires no migration.
+- Next, reverify origin/main in the separately authorized push gate and publish this branch by normal fast-forward. Publish the Assessment Checking and remote-tip Exam Builder pin branches to their respective feature refs after main.
+
+## 2027-01-01 - SEC-02I Django pin integration
+
+- Detached candidate `D:\codex-worktrees\TMP-Django-Security-Integration-Main` from `origin/main` at `34331b1e381401bfca5e98b569ae5dedc9c79099`. The shared requirement is `Django==5.2.20`. Applied approved commit `7a3c166d361fe632c2e529f6fdec716006936b5d` as an unstaged patch. Its five files are `requirements/base.txt`, `CHANGE_LOG.md`, `TEACHERMATEPLUS_CONTEXT.md`, `docs/DJANGO_5_2_20_RELEASE_RUNBOOK.md` and this handoff. The previous SEC-02B material below records the original rollout procedure. The session owner reports 5.2.20 is already accepted in Production, Staging and Training.
+- Windows Python 3.14 isolated validation imported and identified Django 5.2.20 from the approved wheel. `pip check` passed, and both requirements entry points rejected an explicit 5.2.15 constraint. `manage.py check` and `makemigrations --check --dry-run` exited successfully with no migration drift. Django checks reported the two QuiTizz Redis warnings under isolated settings. `migrate --plan` listed 260 existing migrations against empty SQLite. The pin adds no migration.
+- All 17 focused tests passed against disposable SQLite, including five reused request/parser checks, Admin user and Grade Book coverage, and branch-specific checks. Raw evidence is under `D:\codex-worktrees\TMP-Django-Security-Integration-Validation\Main`.
+- Next, review the working diff and publish the exact approved security revision to main under a separate gate. Review a dependency-only commit for Assessment Checking and use the remote-tip candidate for the independent Exam Builder update. Bring the pin into any older branch before releasing from it. The deployment script reads the selected branch's production requirements and has no separate Django version check. No commit, push, deployment, operational migration or restart was performed.
+
 ## 2026-12-31 - SEC-02B Django 5.2.20
 
 - Candidate branch `security/django-5.2.20` in `D:\codex-worktrees\TMP-Django-Security-Patch-520`, at IT/MIS-approved production base `34331b1e381401bfca5e98b569ae5dedc9c79099`. The worktree began clean. The only dependency delta is the common Django pin from `>=5.1,<5.3` to `==5.2.20`. Changed files are `requirements/base.txt`, `CHANGE_LOG.md`, `TEACHERMATEPLUS_CONTEXT.md`, `HANDOFF.md` and `docs/DJANGO_5_2_20_RELEASE_RUNBOOK.md`.
