@@ -1,3 +1,21 @@
+## Gate 5H-R.22.2 - Final ScanDesk header alignment
+
+- Place the crest directly left of the school name. Align the campus, academic details and program choices under the school name with tighter spacing.
+
+## Gate 5H-R.22.1 - ScanDesk header alignment
+
+- Left-align the Letter header and print academic year, grading period and assessment title on one wrapping line. Enlarge the right-side QR to 65 pt inside a thin frame.
+
+## Gate 5H-R.22 - Dynamic ScanDesk Letter header
+
+- Print the assessment title, campus, grading period and academic year in separate header fields. The compact header keeps the NCBA crest, five program checkboxes and personalized student and class details.
+- Fit the full footer above 15 mm of bottom clearance while retaining the existing QR and calibrated 75-question grid. Continue to print at Actual Size on US Letter.
+
+## Gate 5H-R.20-R.4 - ScanDesk Letter print layout
+
+- Raised the school crest and compacted the footer to keep visible ink at least one quarter inch inside the Letter sheet. Preserved the 75 answer positions, registration lines and QR placement.
+- Wrapped longer student names and course details within the existing header. Updated the ScanDesk Letter print guidance for faculty and delegated operators.
+
 ## Gate 5H-R.14 - Faculty filters and generated exam checking
 
 - Remember the validated class, assessment type and grading period in the current faculty session and campus/term scope. The same filters are shown on return and can be reset.

@@ -28,7 +28,7 @@ ADMIN_HELP_SECTIONS = [
                             "Issue one QR sheet per intended copy. Print once at actual size and complete the existing fields by hand. Midterm checking can remain manual."],
             "actions": [{"name": "Register / issue", "does": "Registers the exact key and sitting and issues a student-specific PDF.",
                          "when": "Use for authorized standalone and released examinations.",
-                         "avoid": "Keep issued QR sheets private and print at actual size. Reissue with a reason for each replacement.",
+                         "avoid": "Keep issued QR sheets private. Print on Letter in portrait at Actual Size (100%) with automatic scaling off. Check the complete footer on the first printed copy. Reissue with a reason for each replacement.",
                          "result": "Retains issuance history. The operation does not post grades."}],
         }],
     },

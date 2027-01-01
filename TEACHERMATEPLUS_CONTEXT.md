@@ -1,3 +1,19 @@
+## Gate 5H-R.22.2 - Letter header spacing
+
+The crest sits to the left of the common text margin. The campus value appears without a label. The program row follows any wrapped academic details. The framed QR and calibrated body retain their R.22.1 coordinates.
+
+## Gate 5H-R.22.1 - Letter header alignment
+
+The left-aligned header shows campus separately, followed by academic year, grading period and assessment title on a shared wrapping line. The bordered 65 pt QR retains at least four quiet modules. The calibrated grid and 15.49 mm bottom clearance are unchanged.
+
+## Gate 5H-R.22 - Dynamic ScanDesk Letter header and footer
+
+The fixed Letter renderer prints the immutable assessment title independently of grading period, the issuing offering's campus and academic year, and the existing personalized fields. Period comes from the saved generated cycle or the linked Grade Book period. A standalone assessment without a stored period prints “Not assigned.” The compressed footer retains reminders, the school motto, Set, Revision and Pair Code with 15.49 mm measured clearance. Registration, bubble coordinates and the QR footprint remain unchanged. Physical acceptance of the revised PDF remains pending.
+
+## Gate 5H-R.20-R.4 - ScanDesk Letter print layout
+
+ScanDesk QR sheets use a fixed 612 by 792 point Letter PDF. The compact header and footer keep the artwork inside a quarter-inch printable margin. The bubble grid, registration lines, QR footprint, issue identity and layout version retain their calibrated coordinates. Print in portrait at Actual Size (100%) and disable automatic scaling. Printer and Epson DS-410 acceptance remain a separate physical gate.
+
 ## Gate 5H-R.14 - ScanDesk selection and release windows
 
 TMP ScanDesk saves only validated landing filters in the session, scoped to faculty, tenant, campus, academic year and term. A generated exam uses the offering's authoritative Exam Builder recipient, its current primary revision and a started, active campus questionnaire and recipient/campus key release. Internal checking permits ordinary end-of-window expiry. Personalized printing and confidential key access still use their original release windows. The existing Grade Book governance checks govern posting.

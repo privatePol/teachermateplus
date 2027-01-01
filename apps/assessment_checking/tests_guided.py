@@ -1,6 +1,7 @@
 import json
 import os
 from datetime import timedelta
+from io import BytesIO
 from pathlib import Path
 import subprocess
 import uuid
@@ -9,6 +10,7 @@ from django.core.exceptions import PermissionDenied
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
+from pypdf import PdfReader
 
 from apps.academics.services import AcademicGovernanceService
 from apps.core.services.settings import SystemSettingService
@@ -65,6 +67,16 @@ class GuidedFacultyTests(PostingFixture, Stage4TestCase):
         pdf = self.client.get(issued.url, secure=True)
         self.assertEqual(pdf.status_code, 200)
         self.assertEqual(pdf["Content-Type"], "application/pdf")
+        document = PdfReader(BytesIO(pdf.content))
+        page = document.pages[0]
+        text = page.extract_text()
+        self.assertEqual((float(page.mediabox.width), float(page.mediabox.height)), (612, 792))
+        self.assertEqual(document.viewer_preferences.print_scaling, "/None")
+        self.assertIn(assessment.title.upper(), text)
+        self.assertIn(f"{self.offering.campus.name.upper()}", text)
+        self.assertIn(f"GRADING PERIOD: {self.period.name.upper()}", text)
+        self.assertIn(f"ACADEMIC YEAR: {self.offering.academic_year.name}", text)
+        self.assertIn(self.enrollment.student.student_no, text)
         self.artifact("formative-letter.pdf", pdf)
         again = self.client.post(print_url, secure=True)
         self.assertEqual(self.client.get(again.url, secure=True).status_code, 200)

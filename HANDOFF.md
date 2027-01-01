@@ -1,3 +1,30 @@
+## Gate 5H-R.22.2 - Final header alignment
+
+- Moved the crest immediately left of the school name. The school, campus value, academic metadata and program row share a 60 pt left edge. Ordinary rows use 14 pt baseline spacing. Long metadata wraps before the program choices. The campus label was removed.
+- The 65 pt framed QR, Letter size, 15.49 mm bottom clearance and exact calibrated body pixels are preserved. The five revised digital pages passed frozen 1.4.3 with 5/5 exact QR identities, 180/180 states, 5/5 exact scores and zero false confidence. Visually inspected the normal and long-title header previews.
+- Changed the master, renderer, print assertions and project documentation. The database-free focused test and Django/Git checks passed. No migration or OMR change. Evidence is in C:/Users/Lenovo/Downloads/Gate-5H-R.22.2-evidence. Next, verify the complete footer on the first actual-size physical print.
+
+## Gate 5H-R.22.1 - Header alignment and enlarged QR
+
+- Left-aligned the school, campus, academic metadata and program row. The crest stays visible, long assessment titles wrap inside the left column, and the right-side QR is 65 pt with a thin 69 pt frame and at least four quiet modules inside it.
+- All five new digital pages passed the frozen 1.4.3 worker with exact identities, 180/180 answer states, 5/5 exact scores and no false-confidence or review flags. The body pixels and 15.49 mm bottom clearance match R.22. The database-free Django header test and read-only checks passed.
+- Changed the Letter master, renderer, print assertions and project documentation. Evidence is in C:/Users/Lenovo/Downloads/Gate-5H-R.22.1-evidence. No migration or OMR change. Next, check the full footer on one actual-size test print before the physical five-sheet pilot.
+
+## Gate 5H-R.22 - Dynamic ScanDesk Letter layout
+
+- The approved assessment record supplies the displayed title. Campus and academic year come from the scoped offering. Grading period comes from the bound Grade Book period or saved generated cycle. Legacy standalone assessments without a period show “Not assigned.” Preserved five program checkboxes, personalized details, date field and footer information.
+- Reduced the school heading from 16 to 13 pt. Visible-ink bottom clearance increased from 9.40 to 15.49 mm. The crest and calibrated body match R.4 pixel-for-pixel. The QR stays in its original 54 pt square with four quiet modules. Removed the obsolete campus and period labels from the PDF content.
+- Final disposable SQLite tests covered standalone issuance, guided Grade Book printing and generated personalized reprints. Django checks, migration consistency and plan, and Git whitespace checks passed. Frozen 1.4.3 verified all five new digital pages and replayed all five original R.4 physical scans with exact identities, 180/180 states, 5/5 scores and zero false-confidence errors in each group.
+- Changed the Letter PDF master, printing renderer, focused issuance tests, faculty and admin issuance help, CHANGE_LOG, context and this handoff. No schema or OMR change. Evidence is in C:/Users/Lenovo/Downloads/Gate-5H-R.22-evidence.
+- Next, print one revised pilot sheet in Edge at Letter Actual Size and inspect the full footer before printing the rest. Repeat the five-sheet physical capture offline. Digital validation and prior physical replay do not establish physical acceptance of the revised PDF.
+
+## Gate 5H-R.20-R.4 - ScanDesk Letter layout remediation
+
+- Corrected the static Letter master and personalized header. At 300 DPI the visible-ink margins moved from 21.60 / 19.68 / 21.60 / 14.16 pt to 21.60 / 25.68 / 21.60 / 26.40 pt (left, top, right, bottom). The full registration and bubble band is pixel-identical to the retained original PDF. The QR position, layout version, issuance and capture binding retain their existing behavior.
+- Changed apps/assessment_checking/printing.py and ncba-letter-blank.pdf, the faculty and admin help guides, CHANGE_LOG.md, TEACHERMATEPLUS_CONTEXT.md and this handoff. No desktop or OMR change. No migration file or operational migration.
+- Django system check and migration consistency passed. Five focused SQLite tests passed for delegated scope, print bounds, guided issue and reprint, activity drift, and generated labels. The installed frozen worker passed all five 10/15/30/50/75-question digital pilot sheets with exact QR identities, a four-module quiet zone, 300 fitted bubble centers, all three registration rules and correct expected scores. Long names and course details and the generated footer fit. All five retained scan hashes and proofs verified, and the protected spool matched Gate R.3.
+- Artifacts are in C:/Users/Lenovo/Downloads/Gate-5H-R.20-R.4-evidence. Print ScanDesk-Letter-Pilot-5-Sheets.pdf at Letter portrait, single-sided and Actual Size (100%). Measure 68.0 mm between dividers and verify the footer is visible. Capture offline on the Epson DS-410 at fixed Letter, 300 DPI and 8-bit grayscale, then compare with Pilot-Instructions.md. The fixture identities are offline only. Physical acceptance and the exact preset that caused the earlier 94% scale remain pending.
+
 ## Gate 5H-R.14 - Faculty filters and generated exam checking
 
 - The faculty landing page restores course/section, type and grading period within the signed-in session and current tenant, campus, year and term. Explicit filters are validated against the current listings. Reset clears the current scope’s preferences.

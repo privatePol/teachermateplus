@@ -37,7 +37,7 @@ from apps.students.models import Student
 
 from .models import AnswerKeyVersion, AnswerSheetIssue, AssessmentSitting, CheckingAssessment
 from .printing import (
-    BLANK_LETTER, COLUMN_X, PAGE_POINTS, QR_REGION_POINTS, RADIUS, REGISTRATION_LINES, ROW_Y, sheet_pdf,
+    BLANK_LETTER, COLUMN_X, PAGE_POINTS, QR_LEFT, QR_REGION_POINTS, QR_SIZE, QR_TOP, RADIUS, REGISTRATION_LINES, ROW_Y, sheet_pdf,
 )
 from . import services
 
@@ -348,6 +348,12 @@ class CheckingTests(Stage4TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "application/pdf")
         self.assertTrue(response.content.startswith(b"%PDF"))
+        from io import BytesIO
+        from pypdf import PdfReader
+        text = PdfReader(BytesIO(response.content)).pages[0].extract_text()
+        self.assertIn(assessment.title.upper(), text)
+        self.assertIn(f"{self.offering.campus.name.upper()}", text)
+        self.assertIn("GRADING PERIOD: NOT ASSIGNED", text)
 
     def test_qr_rejects_other_tenant_and_disabled_feature(self):
         from apps.rbac.models import UserRole
@@ -545,14 +551,25 @@ class CheckingTests(Stage4TestCase):
                 # The fixed Letter profile locates this QR region. Decode the printed block
                 # at its original resolution rather than downsampling the entire page.
                 left, top, right, bottom = (round(point * 300 / 72) for point in QR_REGION_POINTS)
-                qr_region = gray[top:bottom, left:right]
+                qr_left, qr_top, qr_right, qr_bottom = (
+                    round(point * 300 / 72) for point in (QR_LEFT, QR_TOP, QR_LEFT + QR_SIZE, QR_TOP + QR_SIZE)
+                )
+                qr_region = gray[qr_top:qr_bottom, qr_left:qr_right]
                 with fitz.open(BLANK_LETTER) as blank:
                     original = blank[0].get_pixmap(dpi=300, colorspace=fitz.csGRAY)
                     unchanged = np.frombuffer(original.samples, dtype=np.uint8).reshape(pix.height, pix.width)
                 changed = gray != unchanged
                 changed[top:bottom, left:right] = False
-                self.assertFalse(changed.any(), "Ink outside the QR region changed.")
-                token, _, _ = cv2.QRCodeDetector().detectAndDecode(qr_region)
+                # Only the dynamic header and the original QR region may add ink.
+                changed[round(49 * 300 / 72):round(94 * 300 / 72), :left] = False
+                self.assertFalse(changed.any(), "Ink outside the header and QR regions changed.")
+                detector = cv2.QRCodeDetector()
+                for scale in (1, 2, 1.5):
+                    plane = cv2.resize(qr_region, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+                    plane = cv2.copyMakeBorder(plane, 24, 24, 24, 24, cv2.BORDER_CONSTANT, value=255)
+                    token, _, _ = detector.detectAndDecode(plane)
+                    if token:
+                        break
                 self.assertEqual(token, services.qr_token(issue))
                 self.assertEqual(services.resolve_qr(self.faculty, token, portal="FACULTY"), issue)
                 result = omr.recognize(gray, omr.load_layout("letter"), count, "gate5b")
@@ -655,6 +672,14 @@ class SectionCheckingTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
         issue = AnswerSheetIssue.objects.get(sitting__assessment__generation_revision=revision)
         self.assertEqual(issue.enrollment_id, first.pk)
         self.assertEqual(issue.answer_key.set_code, issue.personalized_assignment.set_code)
+        from io import BytesIO
+        from pypdf import PdfReader
+        text = PdfReader(BytesIO(pdf.content)).pages[0].extract_text()
+        self.assertIn(issue.sitting.assessment.title.upper(), text)
+        self.assertIn(f"GRADING PERIOD: {parent.cycle.get_exam_period_display().upper()}", text)
+        self.assertIn(f"ACADEMIC YEAR: {offering.academic_year.name}", text)
+        self.assertIn(f"R{revision.revision_number}", text)
+        self.assertIn(issue.answer_key.set_code, text)
         again = client.post(prepare, {"scan_print":"yes"}, secure=True)
         self.assertEqual(again.status_code, 302)
         class_pdf = client.get(again.url, secure=True)
