@@ -1,7 +1,6 @@
 """Regression coverage for the authenticated ScanDesk faculty journey."""
 from hashlib import sha256
 import os
-from tempfile import TemporaryDirectory
 from pathlib import Path
 from uuid import uuid4
 
@@ -24,7 +23,6 @@ from apps.grading.models import GradeActivity, GradingPeriodLock, GradingTemplat
 from apps.rbac.models import Permission, UserPermission
 
 from . import review, services, tests as checking_fixtures, tests_scan_results as result_fixtures
-from .tests_scandesk import png
 from .models import CheckingAssessment, PostingReceipt, ScanDevice, ScanResult
 from .scan_views import _digest
 
@@ -209,7 +207,10 @@ class FacultyPortalJourneyTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
             captures.append(dict(id=str(uuid4()), page=str(uuid4()), slot=len(captures)%10+1, prior=None,
                                  qr=services.qr_token(issue), image_sha256="0"*64, bytes=4510, worker="1.4.3",
                                  layout=services.LAYOUT_VERSION, count=assessment.question_count, marks=marks))
-        evidence = png()
+        from .tests_posting import original_fixture, store_original
+        evidence = original_fixture(self)
+        for page in captures:
+            page.update(image_sha256=sha256(evidence).hexdigest(), bytes=len(evidence))
         folder = os.environ.get("TMP_GATE5HR2_ARTIFACTS")
         if folder:
             from pymupdf import csGRAY, open as open_pdf
@@ -225,6 +226,8 @@ class FacultyPortalJourneyTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
         rerun = dict(captures[0], id=str(uuid4()), worker="1.4.2")
         self.assertEqual(self.send([rerun], batch=batch).status_code, 200)
 
+        for result in ScanResult.objects.filter(pk__in=[row["id"] for row in captures[:20] if row != selected_capture]):
+            store_original(result, evidence)
         scan = self.page("03-scan-progress", self.client.get(started.url, secure=True))
         self.assertEqual(scan.context["progress"], dict(students=32, synchronized=20, missing=12, needs_review=3, percent=62.5))
         self.assertContains(scan, "Connection authorized")
@@ -240,7 +243,7 @@ class FacultyPortalJourneyTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
         self.assertFalse(missing.context["ready"])
         self.page("11-empty-filter", self.client.get(workspace, {"student": "NO MATCH"}, secure=True))
         exception = reverse("assessment_checking_faculty:review_result", args=[assessment.pk, selected_capture["id"]])
-        with TemporaryDirectory() as storage, override_settings(ASSESSMENT_SCAN_PRIVATE_ROOT=storage):
+        with self.subTest("Original preview"):
             upload = self.client.post(reverse("scandesk_api:upload", args=[exceptions_batch, selected_capture["page"]]),
                 data=evidence, content_type="image/png", secure=True, HTTP_AUTHORIZATION=self.bearer,
                 HTTP_X_SCAN_SEQUENCE=str(selected_capture["slot"]), HTTP_X_SCAN_SHA256=selected_capture["image_sha256"])
@@ -293,6 +296,8 @@ class FacultyPortalJourneyTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
 
         for offset in (20, 30):
             self.assertEqual(self.send(captures[offset:offset + 10], batch=uuid4()).status_code, 200)
+        for result in ScanResult.objects.filter(pk__in=[row["id"] for row in captures[20:]]):
+            store_original(result, evidence)
         remaining = [rerun, *captures[18:]]
         remaining_clean = self.client.get(workspace, {"status": "ready"}, secure=True)
         batch_check = self.client.post(workspace + "?status=ready", {
@@ -333,6 +338,13 @@ class FacultyPortalJourneyTests(Stage6BGenerationFixtureMixin, Stage4TestCase):
         )
         # Use a direct request to prove the release guard still runs after revocation.
         self.assertEqual(self.client.post(entry, {"examination": release.pk}, secure=True).status_code, 403)
+        from .contestation import VIEW
+        investigator = self.make_user("contest-exam", offering.department,
+                                      ("admin_portal.access", services.ADMIN_PERMISSION, VIEW))
+        self.client.force_login(investigator)
+        posted_sheet = PostingReceipt.objects.get(result_id=selected_capture["id"])
+        route = reverse("assessment_checking_admin:contest_original", args=[posted_sheet.pk])
+        self.assertEqual(self.client.get(route + "?image=1", secure=True).content, evidence)
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])

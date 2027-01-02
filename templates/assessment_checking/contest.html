@@ -1,0 +1,32 @@
+{% extends 'assessment_checking/page.html' %}
+{% load tz %}
+{% block assessment_content %}
+<h1 class="h3">Grade contestation &middot; View Original Scan</h1>
+{% if not receipt %}
+<form method="post" class="card card-body">{% csrf_token %}
+<label>Assessment ID <input name="assessment" required type="number" min="1" class="form-control"></label>
+<label>Student number <input name="student" required class="form-control"></label>
+<button class="btn btn-primary mt-3">View Original Scan</button></form>
+{% else %}
+{% timezone "Asia/Manila" %}
+<h2 class="h5">{{ receipt.student }} &middot; {{ assessment.title }} #{{ assessment.pk }}</h2>
+<div class="row"><div class="col-lg-7">
+{% if valid %}<p class="text-success">Verified original</p><img class="img-fluid" src="?image=1" alt="Original posted sheet">
+{% else %}<p role="alert">Original unavailable or integrity check failed. Ask IT to restore the exact original.</p>{% endif %}
+</div><div class="col-lg-5 text-break">
+<p>SHA-256 {{ receipt.result.payload.image_sha256 }}</p>
+<p>Reported capture (Manila) {{ capture.captured_at|date:"M j, Y g:i A"|default:"Not recorded" }}<br>
+Device-associated operator {% if capture %}{{ receipt.result.batch.operator.full_name }}{% else %}Not recorded{% endif %}</p>
+<p>Recognized {{ marks }} (underscore = blank, M = multiple, ? = uncertain)<br>
+Initial score {{ receipt.initial_score|default_if_none:"Requires review" }} &middot; Posted {{ receipt.confirmed_score }}/{{ assessment.question_count }}</p>
+<h3 class="h6">Review and Grade Book history</h3>
+{% for r in revisions %}<p>Revision {{ r.number }} &middot; {{ r.answers }} &middot; {{ r.actor }} {{ r.created_at }} &middot; {{ r.reason }}</p>{% endfor %}
+{% for c in changes %}<p>{{ c.previous }} to {{ c.current|default_if_none:"Archived" }} &middot; {{ c.actor }} {{ c.created_at }} &middot; {{ c.reason }}</p>{% endfor %}
+{% if original %}<p>{% if held %}On hold{% elif due %}Retention review {{ due }}{% else %}Retain indefinitely{% endif %}</p>
+{% if manage %}<form method="post">{% csrf_token %}<input type="hidden" name="last" value="{{ events.0.pk|default:0 }}">
+<label>Reason <input class="form-control" name="reason" maxlength="250" required></label>
+<button class="btn btn-outline-primary" name="action" value="{% if held %}release{% else %}hold{% endif %}">{% if held %}Release hold{% else %}Place hold{% endif %}</button></form>{% endif %}
+{% for e in events %}<p>{{ e.held|yesno:"Held,Released" }} &middot; {{ e.actor }} {{ e.created_at }} &middot; {{ e.reason }}</p>{% endfor %}{% endif %}
+</div></div>{% endtimezone %}
+{% endif %}
+{% endblock %}

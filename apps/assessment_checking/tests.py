@@ -799,14 +799,15 @@ class CheckingMigrationTests(TransactionTestCase):
             self.parent = self.make_course()
             self.offering = self.parent.offering_snapshots.get().offering
             enrollment = self._student("ROLLBACK")
-            assessment = CheckingAssessment.objects.create(
-                offering=self.offering, scope_snapshot=services.scope_snapshot(self.offering),
-                title="Rollback evidence", kind="STANDALONE", question_count=1, registered_by=self.admin,
+            historical = MigrationExecutor(connection).loader.project_state(self.target).apps
+            assessment = historical.get_model("assessment_checking", "CheckingAssessment").objects.create(
+                offering_id=self.offering.pk, scope_snapshot=services.scope_snapshot(self.offering),
+                title="Rollback evidence", kind="STANDALONE", question_count=1, registered_by_id=self.admin.pk,
             )
             sitting = AssessmentSitting.objects.create(
-                assessment=assessment, kind="REGULAR", number=1, label="Regular", created_by=self.admin,
+                assessment_id=assessment.pk, kind="REGULAR", number=1, label="Regular", created_by=self.admin,
             )
-            key = AnswerKeyVersion.objects.create(assessment=assessment, version=1, answers=["B"], created_by=self.admin)
+            key = AnswerKeyVersion.objects.create(assessment_id=assessment.pk, version=1, answers=["B"], created_by=self.admin)
             issue = AnswerSheetIssue.objects.create(
                 sitting=sitting, enrollment=enrollment, student=enrollment.student, answer_key=key,
                 attempt=1, layout_version=services.LAYOUT_VERSION, issued_by=self.admin,
@@ -820,4 +821,4 @@ class CheckingMigrationTests(TransactionTestCase):
             self.assertTrue(self.tables <= set(connection.introspection.table_names()))
             self.assertEqual(AnswerSheetIssue.objects.get(pk=issue.pk).answer_key.answers, ["B"])
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0011_guided_activity_binding")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0012_evidence_disposition")])

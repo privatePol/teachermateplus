@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 from pathlib import Path
 
@@ -168,6 +169,17 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 ASSESSMENT_SCAN_PRIVATE_ROOT = os.getenv("ASSESSMENT_SCAN_PRIVATE_ROOT", "")
+# Tenant ID -> days before a retention review. This never enables deletion.
+try:
+    ASSESSMENT_EVIDENCE_REVIEW_DAYS = json.loads(os.getenv("ASSESSMENT_EVIDENCE_REVIEW_DAYS", "{}"))
+    if not isinstance(ASSESSMENT_EVIDENCE_REVIEW_DAYS, dict) or any(
+        not tenant.isdecimal() or type(days) is not int or not 1 <= days <= 36500
+        for tenant, days in ASSESSMENT_EVIDENCE_REVIEW_DAYS.items()
+    ):
+        raise ValueError
+except ValueError:
+    raise ImproperlyConfigured("Use a JSON object mapping tenant IDs to evidence review days (1-36500).") from None
+
 SCANDESK_REQUIRE_DEDICATED_INTAKE = DJANGO_ENV == "production" or env_bool(
     "SCANDESK_REQUIRE_DEDICATED_INTAKE", False,
 )

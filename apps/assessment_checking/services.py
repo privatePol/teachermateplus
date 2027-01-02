@@ -56,6 +56,29 @@ def has_checking_permissions(actor, portal, tenant_id, campus_id):
     )
 
 
+def require_department(actor, offering, permission):
+    tenant_id, campus_id = offering.tenant_id, offering.campus_id
+    if offering.department_id not in ScopeService.get_accessible_department_ids(actor, tenant_id, campus_id):
+        raise PermissionDenied("The offering is outside the delegated department scope.")
+    # Permission-bearing roles must cover the actual department. A different
+    # role in a sibling department must not expand delegated checking authority.
+    direct_allow = PermissionService._scoped_user_permissions(actor, tenant_id, campus_id).filter(
+        permission__code=permission, grant_type="ALLOW",
+    ).exists()
+    if not direct_allow:
+        grant_roles = PermissionService._scoped_user_roles(actor, tenant_id, campus_id).filter(
+            role__role_permissions__permission__code=permission,
+            role__role_permissions__permission__is_active=True,
+        )
+        department_ids = grant_roles.filter(
+            department__tenant_id=tenant_id, department__campus_id=campus_id, department__is_active=True,
+        ).values_list("department_id", flat=True)
+        if not grant_roles.filter(department__isnull=True).exists() and offering.department_id not in (
+            ScopeService.expand_department_ids(department_ids, tenant_id=tenant_id, campus_id=campus_id)
+        ):
+            raise PermissionDenied("The delegated checking grant does not cover this department.")
+
+
 def require_access(actor, offering, *, portal):
     tenant_id, campus_id = offering.tenant_id, offering.campus_id
     if (
@@ -78,25 +101,7 @@ def require_access(actor, offering, *, portal):
     if not has_checking_permissions(actor, portal, tenant_id, campus_id):
         raise PermissionDenied("Assessment Checking permission is required.")
     if portal == "ADMIN":
-        if offering.department_id not in ScopeService.get_accessible_department_ids(actor, tenant_id, campus_id):
-            raise PermissionDenied("The offering is outside the delegated department scope.")
-        # Permission-bearing roles must cover the actual department. A different
-        # role in a sibling department must not expand delegated checking authority.
-        direct_allow = PermissionService._scoped_user_permissions(actor, tenant_id, campus_id).filter(
-            permission__code=ADMIN_PERMISSION, grant_type="ALLOW",
-        ).exists()
-        if not direct_allow:
-            grant_roles = PermissionService._scoped_user_roles(actor, tenant_id, campus_id).filter(
-                role__role_permissions__permission__code=ADMIN_PERMISSION,
-                role__role_permissions__permission__is_active=True,
-            )
-            department_ids = grant_roles.filter(
-                department__tenant_id=tenant_id, department__campus_id=campus_id, department__is_active=True,
-            ).values_list("department_id", flat=True)
-            if not grant_roles.filter(department__isnull=True).exists() and offering.department_id not in (
-                ScopeService.expand_department_ids(department_ids, tenant_id=tenant_id, campus_id=campus_id)
-            ):
-                raise PermissionDenied("The delegated checking grant does not cover this department.")
+        require_department(actor, offering, ADMIN_PERMISSION)
     elif not FacultyAssignment.objects.filter(
         faculty_user=actor, offering=offering, is_active=True,
         response_status=FacultyAssignment.ResponseStatus.ACCEPTED,

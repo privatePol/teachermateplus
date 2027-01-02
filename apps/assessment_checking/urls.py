@@ -5,6 +5,12 @@ from . import review_views, scan_launch, scan_results, scan_views, views
 
 def portal_patterns(portal):
     routes = []
+    if portal == "ADMIN":
+        from .contestation import contest
+        routes.extend([
+            path("contestation/", contest, name="contest"),
+            path("contestation/<int:receipt_id>/", contest, name="contest_original"),
+        ])
     if portal == "FACULTY":
         from .posting_views import post_scores
         routes.extend([

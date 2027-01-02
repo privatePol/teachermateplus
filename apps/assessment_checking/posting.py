@@ -18,7 +18,7 @@ from apps.grading.models import (
 from apps.grading.services import FacultyGradingService, GradeEncodingAccessService, GradingGovernanceService
 from apps.students.models import Student
 
-from . import review, services
+from . import review, services, evidence
 from .models import CheckingAssessment, AssessmentSitting, GradePosting, PostingReceipt, ScanBatch, ScanReviewRevision
 from .scan_views import _require_scope
 
@@ -98,6 +98,7 @@ def rows_for(assessment, activity):
     results = list(review.review_results(assessment).filter(latest_capture=F("pk"), replaced=False)
                    .annotate(revision_id=Subquery(latest.values("pk")[:1]))
                    .order_by("issue__student__student_no", "pk"))
+    originals = evidence.receipts(results)
     counts = Counter(r.issue.student_id for r in results if r.issue.active_marker == 1)
     posted = set(PostingReceipt.objects.filter(assessment=assessment).values_list("student_id", flat=True))
     existing = dict(StudentActivityScore.objects.filter(activity=activity).values_list("student_id", "raw_score"))
@@ -121,6 +122,8 @@ def rows_for(assessment, activity):
             reason = "Capture review required before posting."
         elif score is None:
             reason = "Review required."
+        elif result.page_id not in originals:
+            reason = "Original pending. Synchronize the saved batch in ScanDesk, then refresh."
         rows.append(dict(result=result, id=str(result.pk), score=score, initial=initial,
                          unresolved=unresolved, reason=reason, conflict=student in existing and student not in posted))
     return rows
@@ -211,6 +214,11 @@ def confirm(actor, assessment_id, token, *, verified):
     if snapshot(actor, assessment, activity, rows) != state:
         raise ValidationError(STALE)
     selected = selection(rows, data["ids"])
+    chosen = [row["result"] for row in selected]
+    stored = evidence.receipts(chosen)
+    for result in chosen:
+        if not evidence.verified_bytes(stored.get(result.page_id)):
+            raise ValidationError("Original missing or damaged. Ask IT to restore the verified original before posting.")
     members = {r["result"].issue.enrollment_id: r["result"].issue.student_id for r in selected}
     expected = {r["result"].issue.student_id: r["score"] for r in selected}
     enrolled = Enrollment.objects.select_for_update(nowait=nowait).filter(

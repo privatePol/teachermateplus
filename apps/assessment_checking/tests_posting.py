@@ -31,7 +31,33 @@ from .models import GradePosting, PostedScoreChange, PostingReceipt, ScanCapture
 from .tests_review import ReviewFixture
 
 
+def original_fixture(case):
+    from tempfile import TemporaryDirectory
+    from .tests_scandesk import png
+    case.enterContext(override_settings(ASSESSMENT_SCAN_PRIVATE_ROOT=case.enterContext(TemporaryDirectory())))
+    return png()
+
+
+def store_original(result, data):
+    from .models import ScanReceipt
+    from .scan_storage import persist, private_root
+    receipt = ScanReceipt.objects.create(page_id=uuid.UUID(str(result.page_id)), batch_id=result.batch_id,
+                                         sequence=result.sequence, device=result.device,
+                                         sha256=result.payload["image_sha256"], byte_count=len(data))
+    persist(private_root(), receipt, data)
+    receipt._finalize_storage()
+
+
 class PostingFixture(ReviewFixture):
+    def page(self, *args, **kwargs):
+        from hashlib import sha256
+        return dict(super().page(*args, **kwargs), image_sha256=sha256(self.image).hexdigest(), bytes=len(self.image))
+
+    def capture(self, *args, **kwargs):
+        result = super().capture(*args, **kwargs)
+        store_original(result, self.image)
+        return result
+
     approve_fixture_capture = True
 
     def setUp(self):
@@ -49,6 +75,7 @@ class PostingFixture(ReviewFixture):
             template_component=self.component, title="Exam", total_score=4,
         )
         self.activity.refresh_from_db()
+        self.image = original_fixture(self)
         self.result = self.capture(self.page())
         self.path = self.url("post_scores")
         if self.approve_fixture_capture:
@@ -848,7 +875,7 @@ class PostingMigrationTests(PostingFixture, Stage4TransactionTestCase):
         from django.db.migrations.executor import MigrationExecutor
         previous = [("assessment_checking", "0006_scan_review_revision")]
         original = [("assessment_checking", "0007_grade_posting")]
-        latest = [("assessment_checking", "0011_guided_activity_binding")]
+        latest = [("assessment_checking", "0012_evidence_disposition")]
         try:
             executor = MigrationExecutor(connection)
             executor.migrate(previous)

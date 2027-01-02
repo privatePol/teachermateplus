@@ -30,7 +30,7 @@
 <form method="get" class="ac-toolbar ac-filters mb-3">
   <div class="ac-search"><label for="student" class="form-label">Find a student</label><input class="form-control" type="search" id="student" name="student" value="{{ search }}" maxlength="64" placeholder="Name or student number"></div>
   <div><label for="ac-sort" class="form-label">Sort by</label><select id="ac-sort" class="form-select" name="sort">
-    <option value="">Needs review first</option><option value="name"{% if sort == "name" %} selected{% endif %}>Student name</option>
+    <option value="review"{% if sort == "review" %} selected{% endif %}>Needs review first</option><option value="name"{% if sort == "name" %} selected{% endif %}>Student name</option>
     <option value="number"{% if sort == "number" %} selected{% endif %}>Student number</option></select></div>
   {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
   <button class="btn btn-outline-secondary">Apply</button>
@@ -69,7 +69,7 @@
     <td class="ac-student-number">{{ row.student.student_no }}</td>
     <th scope="row">{{ row.student.last_name }}, {{ row.student.first_name }}<small class="ac-student-number-mobile">{{ row.student.student_no }}</small></th>
     <td class="ac-numeric">{% if row.score != None %}<span class="ac-score" aria-label="{{ row.score }} out of {{ assessment.question_count }}">{{ row.score }}/{{ assessment.question_count }}</span>{% else %}<span aria-label="Score pending">—</span>{% endif %}</td>
-    <td><span class="ac-badge ac-{{ row.badge }}">{{ row.label }}</span>{% if row.unresolved %}<small class="d-block">{{ row.unresolved }} unresolved</small>{% endif %}</td>
+    <td><span class="ac-badge ac-{{ row.badge }}">{{ row.label }}</span>{% if row.result %}<small class="d-block">{% if row.evidence %}Original uploaded{% elif row.state == "posted" %}No stored original{% else %}Original pending{% endif %}</small>{% endif %}{% if row.unresolved %}<small class="d-block">{{ row.unresolved }} unresolved</small>{% endif %}</td>
     <td>
       {% if row.selectable %}
         <button class="btn btn-outline-secondary btn-sm" type="button" data-evidence-toggle aria-expanded="false" aria-controls="answers-{{ row.result.pk }}"

@@ -473,11 +473,12 @@ class ScanMigrationTests(TransactionTestCase):
             self.assertTrue(tables <= set(connection.introspection.table_names()))
             Stage4TestCase.setUpTestData.__func__(type(self))
             offering = self.make_course().offering_snapshots.get().offering
-            assessment = CheckingAssessment.objects.create(
-                offering=offering, scope_snapshot=services.scope_snapshot(offering),
-                title="Scan migration evidence", kind="STANDALONE", question_count=1, registered_by=self.admin,
+            historical = MigrationExecutor(connection).loader.project_state(current).apps
+            assessment = historical.get_model("assessment_checking", "CheckingAssessment").objects.create(
+                offering_id=offering.pk, scope_snapshot=services.scope_snapshot(offering),
+                title="Scan migration evidence", kind="STANDALONE", question_count=1, registered_by_id=self.admin.pk,
             )
-            batch = ScanBatch.objects.create(id=uuid.uuid4(), assessment=assessment, operator=self.admin)
+            batch = ScanBatch.objects.create(id=uuid.uuid4(), assessment_id=assessment.pk, operator=self.admin)
             with CaptureQueriesContext(connection) as captured:
                 with self.assertRaisesMessage(IrreversibleError, "ScanDesk history exists"):
                     MigrationExecutor(connection).migrate(previous)
@@ -486,7 +487,7 @@ class ScanMigrationTests(TransactionTestCase):
                                  for row in captured.captured_queries))
             self.assertTrue(tables <= set(connection.introspection.table_names()))
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0011_guided_activity_binding")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0012_evidence_disposition")])
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])

@@ -743,16 +743,23 @@ class ScanResultMigrationTests(stage4_test_support.Stage4TransactionTestCase):
             self.parent = self.make_course()
             self.offering = self.parent.offering_snapshots.get().offering
             AcademicGovernanceService.set_active_scope(tenant_id=self.tenant.pk, academic_year=self.year, term=self.term)
-            assessment = services.register(actor, self.offering.pk, portal="ADMIN", title="Migration probe",
-                                           question_count=1, answers="A")
-            enrollment = self._student("MIGRATION-1")
-            issue = services.issue_sheet(actor, assessment.sittings.get().pk, enrollment.pk, portal="ADMIN")
             historical_apps = MigrationExecutor(connection).loader.project_state(current).apps
+            assessment = historical_apps.get_model("assessment_checking", "CheckingAssessment").objects.create(
+                offering_id=self.offering.pk, scope_snapshot=services.scope_snapshot(self.offering),
+                title="Migration probe", kind="STANDALONE", question_count=1, registered_by_id=actor.pk)
+            enrollment = self._student("MIGRATION-1")
+            sitting = historical_apps.get_model("assessment_checking", "AssessmentSitting").objects.create(
+                assessment=assessment, kind="REGULAR", number=1, label="Regular", created_by_id=actor.pk)
+            key = historical_apps.get_model("assessment_checking", "AnswerKeyVersion").objects.create(
+                assessment=assessment, version=1, answers=["A"], created_by_id=actor.pk)
+            issue = historical_apps.get_model("assessment_checking", "AnswerSheetIssue").objects.create(
+                sitting=sitting, enrollment_id=enrollment.pk, student_id=enrollment.student_id, answer_key=key,
+                attempt=1, layout_version=services.LAYOUT_VERSION, issued_by_id=actor.pk)
             historical_device = historical_apps.get_model("assessment_checking", "ScanDevice")
             device = historical_device.objects.create(assessment_id=assessment.pk, operator_id=actor.pk, portal="ADMIN",
                                                label="Probe", credential_digest="0"*64, account_stamp="0"*64,
                                                expires_at=timezone.now() + timedelta(hours=1))
-            batch = ScanBatch.objects.create(id=uuid.uuid4(), assessment=assessment, operator=actor)
+            batch = ScanBatch.objects.create(id=uuid.uuid4(), assessment_id=assessment.pk, operator=actor)
             historical_result = historical_apps.get_model("assessment_checking", "ScanResult")
             payload = {"marks": "As", "prior": None, "image_sha256": "0" * 64, "bytes": 4510}
             result = historical_result.objects.create(id=uuid.uuid4(), page_id=uuid.uuid4(), batch_id=batch.pk, device_id=device.pk,
@@ -794,4 +801,4 @@ class ScanResultMigrationTests(stage4_test_support.Stage4TransactionTestCase):
                                  for query in captured.captured_queries))
             self.assertEqual(ScanResult.objects.get(pk=result.pk).payload, payload)
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0011_guided_activity_binding")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0012_evidence_disposition")])

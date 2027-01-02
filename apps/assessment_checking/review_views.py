@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
-from . import faculty_dashboard, review, scan_trace, services
+from . import evidence as originals, faculty_dashboard, review, scan_trace, services
 from .models import CheckingAssessment, ScanReceipt
 from .scan_storage import MAX_BYTES, private_root
 from .scan_views import _require_scope
@@ -87,16 +87,16 @@ def _workspace_rows(assessment, portal):
                    url=_url(portal, "review_result", assessment.pk, result.pk))
 
 
-def _prepare_evidence(ready, assessment, portal):
-    receipts = set(ScanReceipt.objects.filter(
-        pk__in=[row["result"].page_id for row in ready], stored_at__isnull=False,
-    ).values_list("pk", "batch_id", "sequence", "sha256", "byte_count"))
+def _prepare_evidence(rows, assessment, portal):
+    receipts = originals.receipts([row["result"] for row in rows if row.get("result")])
     labels = {"_": "Blank", "M": "Multiple"}
-    for row in ready:
-        result = row["result"]
-        proof = (result.page_id, result.batch_id, result.sequence,
-                 result.payload.get("image_sha256"), result.payload.get("bytes"))
-        row["evidence"] = _url(portal, "review_evidence", assessment.pk, result.pk) if proof in receipts else ""
+    for row in rows:
+        result = row.get("result")
+        if not result:
+            continue
+        row["evidence"] = _url(portal, "review_evidence", assessment.pk, result.pk) if result.page_id in receipts else ""
+        if not row.get("selectable"):
+            continue
         answers = row["answers"]
         groups = []
         for offset in range(0, len(answers), 10):
@@ -168,7 +168,7 @@ def workspace(request, portal, assessment_id):
     if status not in FILTERS and status != "history":
         status = ""
     sort = request.GET.get("sort", "")
-    sort = sort if sort in {"name", "number"} else ""
+    sort = sort if sort in {"review", "number"} else "name"
     search = request.GET.get("student", "").strip()[:64]
     needle = search.casefold()
 
@@ -202,7 +202,7 @@ def workspace(request, portal, assessment_id):
     page.querystring.pop("page", None)
     page.querystring = page.querystring.urlencode()
     table_rows = sorted([*ready, *page.object_list], key=display_order)
-    _prepare_evidence(ready, assessment, portal)
+    _prepare_evidence(table_rows, assessment, portal)
     snapshot = signing.dumps(dict(scope=_bulk_scope(request, portal, assessment), revisions={
         str(row["result"].pk): row["result"].review_number or 0 for row in ready
     }), salt=BULK_SALT, compress=True) if ready else ""

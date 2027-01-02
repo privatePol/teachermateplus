@@ -12,7 +12,7 @@ FACULTY_HELP_SECTIONS = [
             "check_first": ["Your administrator must enable Assessment Checking and grant the faculty checking permission.",
                             "Choose an authorized offering and enter 1 to 75 standalone answers in order, or select a released generated exam.",
                             "Prepare personalized assignments in Exam Builder for generated examinations.",
-                            "Use Queue results to recognize locally and synchronize results. Use Submit selected evidence only for a requested original image.",
+                            "ScanDesk uploads originals after results. You can review while waiting. Select the saved batch and use Synchronize Results to retry pending uploads before posting.",
                             "Open Review ScanDesk results to verify recognized responses and save a reason for each review revision.",
                             "Scores are provisional. Confirmed blank and multiple-mark responses earn zero. Verify ambiguous marks against the sheet or authorized evidence, and leave unverified responses unresolved.",
                             "Choose Prepare Grade Book posting, then select the period and raw-score activity with the same maximum. Verify each selected score against the original sheet before you confirm.",

@@ -232,6 +232,14 @@ class PostingReceipt(ImmutableRecord):
         ]
 
 
+class EvidenceDisposition(ImmutableRecord):
+    """A hold or release never changes the physical receipt or deletes an original."""
+    receipt = models.ForeignKey(ScanReceipt, on_delete=models.PROTECT, related_name="dispositions")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    held = models.BooleanField()
+    reason = models.CharField(max_length=250)
+
+
 class PostedScoreChange(ImmutableRecord):
     receipt = models.ForeignKey(PostingReceipt, on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)

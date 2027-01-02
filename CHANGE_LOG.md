@@ -1,3 +1,9 @@
+## Gate 5H-R.30.2 - Centralized ScanDesk originals (local candidate)
+
+- ScanDesk 0.5.10 transfers originals one page at a time after result acknowledgment. Saved batches show result, original, pending and action counts. Keep earlier batches local unless specifically requested.
+- Class results open in surname and first-name order. Needs review first remains optional. Review may continue while originals transfer. New scan-based posting requires the exact finalized source page and checks its bytes and SHA-256 again at confirmation.
+- Added an audited historical View Original Scan flow for explicitly authorized administrators and separate hold/release authority. Migration 0012 seeds permissions without assigning grants. Retention review dates never trigger deletion.
+
 ## Gate 5H-R.22.2 - Final ScanDesk header alignment
 
 - Place the crest directly left of the school name. Align the campus, academic details and program choices under the school name with tighter spacing.

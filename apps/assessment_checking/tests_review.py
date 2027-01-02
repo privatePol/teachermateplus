@@ -386,7 +386,7 @@ class ReviewMigrationTests(ReviewFixture, Stage4TransactionTestCase):
             MigrationExecutor(connection).migrate(previous)
             self.assertNotIn(ScanReviewRevision._meta.db_table, connection.introspection.table_names())
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0011_guided_activity_binding")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0012_evidence_disposition")])
         result = self.capture(self.page())
         revision = review.save_review(self.faculty, "FACULTY", self.assessment.pk, result.pk, 0, "ABCD", "Verified")
         try:
@@ -395,7 +395,7 @@ class ReviewMigrationTests(ReviewFixture, Stage4TransactionTestCase):
                 with self.assertRaises(IrreversibleError):
                     MigrationExecutor(connection).migrate(previous)
         finally:
-            MigrationExecutor(connection).migrate([("assessment_checking", "0011_guided_activity_binding")])
+            MigrationExecutor(connection).migrate([("assessment_checking", "0012_evidence_disposition")])
         self.assertFalse(any(item["sql"].lstrip().upper().startswith(("DROP ", "ALTER ")) for item in queries))
         self.assertEqual(ScanReviewRevision.objects.get(pk=revision.pk).answers, "ABCD")
 
@@ -408,7 +408,7 @@ class ReviewMigrationTests(ReviewFixture, Stage4TransactionTestCase):
         from .models import ScanCapture
 
         previous = [("assessment_checking", "0008_scandesk_launch_rendezvous")]
-        current = [("assessment_checking", "0011_guided_activity_binding")]
+        current = [("assessment_checking", "0012_evidence_disposition")]
         try:
             MigrationExecutor(connection).migrate(previous)
             self.assertNotIn(ScanCapture._meta.db_table, connection.introspection.table_names())
@@ -432,7 +432,7 @@ class ReviewMigrationTests(ReviewFixture, Stage4TransactionTestCase):
         from django.db.migrations.executor import MigrationExecutor
 
         previous = [("assessment_checking", "0009_scan_capture_provenance")]
-        current = [("assessment_checking", "0011_guided_activity_binding")]
+        current = [("assessment_checking", "0012_evidence_disposition")]
         result = self.capture(self.page())
         review.save_review(self.faculty, "FACULTY", self.assessment.pk, result.pk, 0, "ABCD", "Answer review")
         try:

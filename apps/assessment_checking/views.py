@@ -121,7 +121,9 @@ def index(request, portal):
         except PermissionDenied:
             resolved = None
             error = "Sheet identifier is invalid, retired, or unavailable in this scope."
-    return _render(request, "index", portal, offerings=offerings, resolved=resolved, error=error)
+    from .contestation import authorized
+    return _render(request, "index", portal, can_contest=portal == "ADMIN" and authorized(request.user, tenant, campus),
+                   offerings=offerings, resolved=resolved, error=error)
 
 
 @require_http_methods(["GET", "POST"])

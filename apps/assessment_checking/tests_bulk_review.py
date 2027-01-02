@@ -54,6 +54,9 @@ class BulkReviewTests(PostingFixture, Stage4TestCase):
             ))
         ScanPage.objects.bulk_create(pages)
         ScanResult.objects.bulk_create(results)
+        from .tests_posting import store_original
+        for result in results:
+            store_original(result, self.image)
         return results
 
     def workspace(self, url=None):

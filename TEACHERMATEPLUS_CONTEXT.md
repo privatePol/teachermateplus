@@ -1,3 +1,18 @@
+## Gate 5H-R.30.2 - Evidence operations
+
+**Before enabling centralized originals**
+
+1. Provision the same dedicated ASSESSMENT_SCAN_PRIVATE_ROOT for intake and authorized web reads, outside application, static and media roots. Use restrictive service ownership (0700 directory on Linux), no public mapping, encrypted volume and separately encrypted backups. The application stores PNG files on that volume. Windows DPAPI protects the workstation spool only. Verify actual encryption and key recovery independently.
+2. Allow space for retries, temporary writes, replacements, growth, snapshots and backups. At the earlier 2.175 MB pilot mean, 100,000 originals need about 218 GB before overhead. Limit each page to 12 MiB. Monitor free bytes, inodes, upload latency, admission rejections, unfinalized receipts and missing files. Alert before capacity is exhausted. Never purge to clear a quota.
+3. Back up the database and originals consistently. Restore both in isolation, reconcile receipt UUID filenames, page IDs, lengths and hashes, and test a scoped contest lookup. Never substitute a rescan. A missing or damaged file blocks new posting. Restore the exact bytes from protected backup. If a page has never been uploaded, use the authorized original batch in ScanDesk.
+4. Apply assessment_checking.0012_evidence_disposition only under separate operational approval. Preserve populated hold/release history during application rollback. The reverse guard rejects loss of that history. Do not roll back to posting code that skips the evidence requirement while posting is open.
+5. Administrators need portal access, current scoped delegation and explicit assessment_checking.view_original. Grant assessment_checking.hold_original separately for custodians. Use Assessment Checking > View Original Scan over HTTPS with the assessment ID and student number. Both the detail and image reads are audited. Historical access uses the frozen offering scope and posted result, independent of live eligibility, release status and workstation availability.
+6. ASSESSMENT_EVIDENCE_REVIEW_DAYS accepts a JSON mapping of tenant ID strings to positive whole days from server storage, for example `{"42":365}`. The default is indefinite retention. A hold suspends the review date. Releasing a hold preserves prior reasons, actors and times. There is no scheduled deletion or disposition that removes bytes. Keep backups and holds through any future policy change.
+
+**Faculty operation**
+
+Keep the original paired account and assessment. ScanDesk transfers new results first, then uploads whole original pages with durable acknowledgment. Use Synchronize Results on the saved batch to retry outstanding transfers. Older result-only jobs require explicit selected evidence submission. Never reassign a waiting job to another class. Pending originals do not block faculty review. Confirm posting only after upload. Manual Grade Book entry remains independent, including its existing zero default for blank inputs.
+
 ## Gate 5H-R.22.2 - Letter header spacing
 
 The crest sits to the left of the common text margin. The campus value appears without a label. The program row follows any wrapped academic details. The framed QR and calibrated body retain their R.22.1 coordinates.
